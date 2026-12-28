@@ -1,5 +1,5 @@
 [build-system]
-requires = ["nanobind==2.13.0", "scikit-build-core==0.11.1"]
+requires = ["nanobind==3.1.0", "scikit-build-core==0.11.1"]
 build-backend = "scikit_build_core.build"
 
 [project]
