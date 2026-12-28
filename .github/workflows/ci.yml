@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,20 +23,10 @@ jobs:
         with:
           version: 0.17.1
           cache-key: core
-      - run: zig fmt --check build.zig build.zig.zon src/*.zig examples/*.zig examples/diff/*.zig
-      - name: Build examples and run Zig tests
-        shell: bash
-        run: |
-          zig build test install -Ddiff=false --summary all 2>&1 | tee "$RUNNER_TEMP/zig.log"
-      - name: Summarize Zig tests
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/zig.log" ]; then
-            grep '^Build Summary:' "$RUNNER_TEMP/zig.log" >> "$GITHUB_STEP_SUMMARY" || true
-          fi
+      - uses: ./.github/actions/check-zig
 
   wheels:
-    name: Wheel / ${{ matrix.os }}
+    name: ${{ matrix.os == 'macos-latest' && 'Zig + wheel' || 'Wheel' }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -46,7 +36,7 @@ jobs:
             target: manylinux_x86_64
           - os: ubuntu-24.04-arm
             target: manylinux_aarch64
-          - os: macos-15
+          - os: macos-latest
             target: macosx_arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,6 +46,9 @@ jobs:
         with:
           version: 0.17.1
           cache-key: wheels
+      # Run both checks on one macOS runner. Linux runs them in parallel.
+      - uses: ./.github/actions/check-zig
+        if: runner.os == 'macOS'
       # Fetch on the host so the Linux image needs no Git client.
       - run: zig build --fetch -Dc-api-only
       - name: Expose Zig to the manylinux container
