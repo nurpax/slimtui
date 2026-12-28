@@ -1,0 +1,184 @@
+# How slimtui draws a frame
+
+WORK IN PROGRESS
+
+The application owns the values it displays. Each time its draw function runs, it
+submits the controls that should exist now. A button returns whether it fired
+during this call. The application can act on that result immediately.
+
+[Context](../src/Context.zig) keeps the state needed to interpret the next input,
+including focus, pointer capture, hit targets, popup order and scroll positions.
+This lets the application rebuild the UI without keeping a tree of widget objects.
+See [memory ownership](memory.md) for what survives each frame.
+
+## One frame
+
+The [Zig demo](../examples/demo.zig) uses this loop.
+
+```zig
+while (try terminal.nextFrame(&ctx)) {
+    demo.draw(&ctx);
+    try ctx.endFrame(terminal.framebuffer());
+    try terminal.present();
+}
+```
+
+1. `nextFrame` waits if the UI is idle, collects events and calls `beginFrame`.
+   A custom host can call `beginFrame` directly with the size, character width
+   policy, time, events and optional clipboard callback.
+2. During `demo.draw`, a call like `ctx.button(label)` reserves space, registers
+   the button's rectangle for hit testing and returns whether it was activated.
+   The draw list keeps a copy of the label until `endFrame` paints it into the
+   framebuffer. The application can reuse the buffer for the next button.
+3. `endFrame` verifies that the application closed scopes in the reverse order
+   they were opened and that the framebuffer size matches the frame. It resolves pending focus
+   changes, clears the framebuffer and plays back the root and popup draw lists
+   in order. It saves the new targets for the next input.
+4. `present` asks libvaxis to send changes to the terminal. A headless host can
+   inspect the same framebuffer directly.
+
+For example, if `beginChild` returned true and the application skipped
+`endChild`, `endFrame` returns `error.UnbalancedScope` before painting.
+If application drawing fails partway through, call `abortFrame`. The Python `frame` context
+manager does this on an exception. Both paths preserve the previous image and
+restore input routing. Consumed events, application mutations and clipboard
+writes have already happened.
+
+## Why drawing can run more than once
+
+Consider a counter with the value **above** its button. By the time the button
+increments the counter, the old value is already in the draw list. A follow-up
+frame draws the new value without delivering the press again.
+
+```python
+import slimtui
+from slimtui import Framebuffer, Key
+
+class Counter:
+    value = 0
+
+    def draw(self, tui: slimtui.Context) -> None:
+        tui.text(f"Count {self.value}")
+        if tui.button("Increment"):
+            self.value += 1
+
+counter = Counter()
+fb = Framebuffer(24, 2)
+tui = slimtui.Context()
+tui.replay(fb, counter.draw, [Key.enter])
+assert counter.value == 1
+assert fb.row_text(0).rstrip() == "Count 1"
+```
+
+The first frame establishes targets. Subsequent frames process queued events in
+order, normally one transition at a time. A focused editor can consume several
+consecutive edits together. This gives a focus change a chance to take effect
+before the next key is routed. Submit each batch once. The context owns the queue.
+
+A manual host can use `framePending()` to drain immediate work. Python
+`replay` does that at a fixed time, whereas `with tui.frame(fb)` draws once.
+Keep side effects behind actions. Store a transient message and its expiry in
+application state if it should stay visible across redraws.
+
+See [testing a UI](testing.md) for examples of replaying input and checking the screen.
+
+## Identity and input routing
+
+Two controls labelled `Open##left` and `Open##right` both display `Open`.
+Their full strings contribute to different IDs. An explicit ID makes the label
+literal. For repeated controls, scope IDs with a stable string or integer such
+as a file path. A row index changes meaning when the list is sorted.
+
+The first registration of an ID wins. Inspect `idConflicts()` after the frame
+and before the next `beginFrame`. Duplicate IDs are recoverable so a live host
+can keep running while the application is being edited.
+
+Input is routed against the last completed layout. That is the layout the user
+saw, and it lets a control return its interaction before later controls run.
+
+- A pointer press can focus a control and give it ownership of a drag through
+  release, even outside its rectangle. Hover alone leaves focus unchanged.
+- The focused control gets its editing or activation keys first. Enter in a
+  text field can submit it even if an earlier button also binds Enter.
+  For keys the control leaves unhandled, the first matching shortcut in
+  drawing order wins.
+- A local shortcut belongs to the main UI or to the popup you're drawing
+  when you call `ctx.shortcut`. For example, `ctx.shortcut(.escape)` outside
+  a popup works only when no popup is open. The same call inside a popup
+  works only while that popup is on top. This lets Esc close the fullscreen
+  preview in the [browser](../examples/browser.zig) without also clearing the
+  file filter behind it.
+- To keep Ctrl+Q working even when the preview is open, the browser checks
+  `ctx.shortcutEx(.ctrl('q'), .global)` once at the start of drawing.
+  Python uses `tui.shortcut(Key.ctrl("q"), scope="global")`.
+- Directional focus navigation waits until frame completion so a shortcut
+  later in the draw function can claim the arrow. Tab follows submission order.
+
+## Layout, windows and custom controls
+
+Geometry uses signed terminal cells in screen coordinates. For requested sizes,
+positive means exact, zero fills the remaining space and negative leaves a
+margin. For example, `.height = -1` leaves room for a footer.
+`rect.takeRows(-1)` instead selects the last row of an existing rectangle.
+
+Choose a primitive according to what the region needs.
+
+| Need | Primitive |
+| --- | --- |
+| Space for custom drawing | `reserve(.{})` advances by one full-width row by default |
+| A custom control | `invisibleButton` reserves space and returns focusable pointer and keyboard interaction |
+| Two resizable rectangles | `split` manages the divider and returns geometry |
+| Independent layout, scrolling and focus within a pane | `beginChild` establishes a child scope inside a rectangle |
+| A layer above the current UI | `openPopup` and `beginPopupModal` give the popup its own draw list and input layer |
+
+Only end a scope that opened successfully. Put `defer ctx.endChild();` inside
+the successful `if` branch. A child shares its parent's drawing layer.
+`isWindowFocused()` lets a pane offer shortcuts while one of its controls has
+focus. See [windows](../examples/windows.zig) for pane composition and the
+[demo](../examples/demo.zig) for controls built from interaction and drawing.
+
+## Drawing and clipping
+
+[DrawList](../src/DrawList.zig) records text, geometry and style edits in
+submission order. The context clip affects painting and pointer hit testing.
+A draw-list clip affects painting alone. Clips intersect by default. A command
+keeps the clip in effect when submitted, so popping the clip before playback
+is safe. A shortcut can still fire when its button is clipped.
+
+[Text](../src/rich_text.zig) stores sanitized UTF-8 and changes in style.
+The ANSI decoder converts supported SGR sequences into text styles. Raw input escapes never go
+straight to the terminal. The [grid](../src/grid.zig) places graphemes using
+the frame's width policy. An omitted background preserves the cell background.
+An explicit terminal default replaces it.
+
+The [diff viewer](../examples/diff/Search.zig) draws syntax-highlighted rows,
+then records style edits over matching columns. At playback those edits change
+only the specified attributes of existing cells. Search can highlight text
+without rebuilding syntax spans or reading a half-painted framebuffer.
+
+## Waiting and presentation
+
+`wakeAt` and `wakeAfter` request a draw on the host's monotonic clock in
+nanoseconds. `nextWake()` reports the earliest request from the completed
+frame. Request it again while a timer or animation remains active. With no
+pending work or deadline the host can sleep indefinitely.
+
+- [Terminal](../src/Terminal.zig) runs the Zig input loop with libvaxis.
+  The [log viewer](../examples/log.zig) wakes the loop from a worker thread
+  when the file size changes.
+- The [Python runner](../python/slimtui/_terminal.py) uses asyncio and
+  `/dev/tty`, leaving stdin available for piped data. [HostedTerminal](../src/HostedTerminal.zig)
+  parses terminal bytes across reads. Draw callbacks run synchronously.
+  External producers can call `request_redraw()`. Repeated requests coalesce.
+- Encoding a frame advances libvaxis's record of the previous screen. If a
+  write stalls, the runner must finish sending those bytes before encoding
+  another frame. While it waits, newer draws can replace the pending image.
+
+## Language boundaries
+
+[Zig exports](../src/root.zig) define the native API. The [C implementation](../src/c_api.zig)
+exposes a [binding ABI](../include/slimtui.h). The private [nanobind adapter](../python/adapter.cpp)
+and [Python package](../python/slimtui/__init__.py) add Python values, exceptions
+and context managers. All hosts use the same Zig routing and rendering code.
+
+See the [development guide](../DEVELOPMENT.md) for build and test commands.

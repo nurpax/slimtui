@@ -1,0 +1,25 @@
+# These native types are produced by factories or returned by the framework.
+# Without an explicit signature, type checkers allow a zero-argument constructor.
+^_native\.(Event|Shortcut|IdConflict|Interaction|DrawList|Cell|Stats|_ClipScope)\.__prefix__$:
+    \from typing import Never
+    def __init__(self, _no_public_constructor: Never, /) -> None: ...
+
+^_native\.Context\.split$:
+    \from typing import Literal
+    def split(self, name: str, *, axis: Literal["x", "y"] = "x", area: Rect | None = None, height: int = 0, initial_cells: int | None = None, min_first: int = 1, min_second: int = 1, resize: Literal["equal", "keep_first", "keep_second"] = "equal") -> tuple[Rect, Rect]: ...
+
+^_native\.Context\.move_divider$:
+    \from typing import Literal
+    def move_divider(self, axis: Literal["x", "y"], delta: int) -> None: ...
+
+^_native\.Context\.shortcut$:
+    \from typing import Literal
+    def shortcut(self, key: Shortcut, *, scope: Literal["local", "global"] = "local") -> bool: ...
+
+^_native\.Text\.__init__$:
+    def __init__(self, *parts: str | Span | Text) -> None: ...
+
+^_native\.CellStyle\.override$:
+    \from typing import ContextManager, Unpack
+    \from ._style import _Fields
+    def override(self, **fields: Unpack[_Fields]) -> ContextManager[None]: ...

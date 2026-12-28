@@ -1,0 +1,21 @@
+[build-system]
+requires = ["nanobind==2.13.0", "scikit-build-core==0.11.1"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "slimtui"
+version = "0.0.1"
+requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+]
+
+[tool.scikit-build]
+wheel.packages = ["python/slimtui"]
+sdist.exclude = [".zig-cache", "zig-out", "zig-pkg", ".venv", ".pytest_cache"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

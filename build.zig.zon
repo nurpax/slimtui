@@ -1,0 +1,18 @@
+.{
+    .name = .slimtui,
+    .version = "0.0.1",
+    .minimum_zig_version = "0.17.1",
+    .paths = .{ "build.zig", "build.zig.zon", "src", "include", "examples", "README.md", "DEVELOPMENT.md", "docs", "LICENSE" },
+    .fingerprint = 0x576a74c8b680b78b,
+    .dependencies = .{
+        .vaxis = .{
+            .url = "git+https://github.com/rockorager/libvaxis#7a264935316a88d83df92a8530a937475e576ba4",
+            .hash = "vaxis-0.6.0-BWNV_C91DgBgUTvdLGBOq51YMbcJTMpxSfkB7jIx3Scp",
+        },
+        .syntax = .{
+            .lazy = true,
+            .url = "git+https://github.com/neurocyte/flow-syntax?ref=master#641e1942c99734e25af8887b0e651ee068121189",
+            .hash = "flow_syntax-0.7.2-X8jOoa9VAgBX7T0oH-_x6AxtFMjFPmMXKGAMMwG9JZPk",
+        },
+    },
+}
