@@ -1,7 +1,7 @@
-cmake_minimum_required(VERSION 3.19)
+cmake_minimum_required(VERSION 3.26)
 project(slimtui_python LANGUAGES CXX)
 
-find_package(Python 3.13 REQUIRED COMPONENTS Interpreter Development.Module)
+find_package(Python 3.13 REQUIRED COMPONENTS Interpreter Development.Module Development.SABIModule)
 find_package(nanobind CONFIG REQUIRED)
 find_program(ZIG_EXECUTABLE zig REQUIRED)
 
@@ -27,11 +27,13 @@ endif()
 set(prefix "${CMAKE_CURRENT_BINARY_DIR}/native")
 set(archive "${prefix}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}slimtui${CMAKE_STATIC_LIBRARY_SUFFIX}")
 add_custom_target(slimtui_native
-    COMMAND "${ZIG_EXECUTABLE}" build c-api -Dc-api-only -Doptimize=safe ${zig_target} --prefix "${prefix}"
+    # Wheels must run on CPUs without the build host's optional instructions.
+    COMMAND "${ZIG_EXECUTABLE}" build c-api -Dc-api-only -Doptimize=safe
+            -Dcpu=baseline ${zig_target} --prefix "${prefix}"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     BYPRODUCTS "${archive}" "${prefix}/include/slimtui.h"
     VERBATIM)
-nanobind_add_module(_native NB_STATIC python/adapter.cpp)
+nanobind_add_module(_native NB_STATIC STABLE_ABI python/adapter.cpp)
 target_compile_features(_native PRIVATE cxx_std_17)
 add_dependencies(_native slimtui_native)
 target_include_directories(_native PRIVATE "${prefix}/include")

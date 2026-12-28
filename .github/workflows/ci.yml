@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  zig:
+    name: Zig / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+          cache-key: core
+      - run: zig fmt --check build.zig build.zig.zon src/*.zig examples/*.zig examples/diff/*.zig
+      - name: Build examples and run Zig tests
+        shell: bash
+        run: |
+          zig build test install -Ddiff=false --summary all 2>&1 | tee "$RUNNER_TEMP/zig.log"
+      - name: Summarize Zig tests
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/zig.log" ]; then
+            grep '^Build Summary:' "$RUNNER_TEMP/zig.log" >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+
+  wheels:
+    name: Wheel / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: manylinux_x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+          cache-key: wheels
+      # Fetch on the host so the Linux image needs no Git client.
+      - run: zig build --fetch -Dc-api-only
+      - name: Expose Zig to the manylinux container
+        if: runner.os == 'Linux'
+        run: |
+          zig_bin=$(dirname "$(command -v zig)")
+          echo "CIBW_ENVIRONMENT_LINUX=PATH=/host$zig_bin:\$PATH ZIG_GLOBAL_CACHE_DIR=/host${ZIG_GLOBAL_CACHE_DIR:-$HOME/.cache/zig}" >> "$GITHUB_ENV"
+      - uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
+        env:
+          CIBW_BUILD: cp313-${{ matrix.target }} cp314-${{ matrix.target }}
+          CIBW_BEFORE_BUILD: zig version
+          CIBW_TEST_REQUIRES: pytest
+          CIBW_TEST_COMMAND: python -m pytest -q {project}/python/tests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cp313-abi3-${{ matrix.target }}
+          path: wheelhouse/*-cp313-abi3-*.whl
+          if-no-files-found: error

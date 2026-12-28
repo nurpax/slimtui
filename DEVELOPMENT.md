@@ -15,6 +15,9 @@ Space to change the step, Tab to focus Increment and Enter to add. Press
 `q` to quit. The [counter tests](examples/counter_tests.zig) drive the same
 draw function without opening a terminal.
 
+To build the smaller examples and run their tests alongside the core tests
+without downloading Tree-sitter, use `zig build test install -Ddiff=false`.
+
 Run `zig build test-diff` separately for the diff viewer. Its tests compile
 the Tree-sitter grammars, which can take a while on the first build.
 

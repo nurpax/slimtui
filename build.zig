@@ -104,6 +104,24 @@ pub fn build(b: *std.Build) !void {
     const log_run = exampleRun(b, log_viewer, b.getInstallStep());
     log_run.addPassthruArgs();
     b.step("log", "Follow a log file or run the live demo").dependOn(&log_run.step);
+
+    const tests = b.addTest(.{ .root_module = tui });
+    const test_step = b.step("test", "Run headless tests");
+    test_step.dependOn(&b.addRunArtifact(tests).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = splits.root_module })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = browser.root_module })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = log_viewer.root_module })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = windows.root_module })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = demo.root_module })).step);
+    const example_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("examples/counter_tests.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "slimtui", .module = tui }},
+    }) });
+    test_step.dependOn(&b.addRunArtifact(example_tests).step);
+
+    if (!(b.option(bool, "diff", "Enable the diff viewer and its Tree-sitter dependency") orelse true)) return;
     const syntax = try b.dependencyLazy("syntax", .{ .target = target, .optimize = optimize });
     const viewer = b.addExecutable(.{
         .name = "diff-viewer",
@@ -128,21 +146,6 @@ pub fn build(b: *std.Build) !void {
     b.step("diff", "Browse a Git commit or patch").dependOn(&diff.step);
     const diff_tests = b.addTest(.{ .root_module = viewer.root_module });
     b.step("test-diff", "Test the diff viewer").dependOn(&b.addRunArtifact(diff_tests).step);
-    const tests = b.addTest(.{ .root_module = tui });
-    const test_step = b.step("test", "Run headless tests");
-    test_step.dependOn(&b.addRunArtifact(tests).step);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = splits.root_module })).step);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = browser.root_module })).step);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = log_viewer.root_module })).step);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = windows.root_module })).step);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = demo.root_module })).step);
-    const example_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("examples/counter_tests.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "slimtui", .module = tui }},
-    }) });
-    test_step.dependOn(&b.addRunArtifact(example_tests).step);
 }
 
 fn exampleRun(b: *std.Build, exe: *std.Build.Step.Compile, install_group: *std.Build.Step) *std.Build.Step.Run {
