@@ -22,7 +22,7 @@ directory, use `--prefix-exe-dir` instead of `--prefix`.
 | `diff-viewer` | Unstaged changes relative to the index and non-ignored untracked files |
 | `diff-viewer --staged` | The index compared with HEAD |
 | `diff-viewer HEAD` | The latest commit compared with its first parent |
-| `diff-viewer --repo ../other HEAD~1` | A commit in another repository |
+| `diff-viewer -C ../other HEAD~1` | A commit in another repository (`-C` is short for `--repo`) |
 | `diff-viewer --patch changes.patch` | A unified patch from disk |
 | `git show HEAD \| diff-viewer -` | A local commit if the header resolves, otherwise the supplied patch |
 
