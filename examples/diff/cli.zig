@@ -9,6 +9,8 @@ pub const usage =
     \\diff-viewer --patch FILE                  Read a unified patch
     \\git show | diff-viewer -                  Resolve a local commit or read a patch
     \\
+    \\-C DIR is shorthand for --repo DIR.
+    \\
 ;
 
 // A request describes what the user typed. Only after reading stdin do
@@ -52,7 +54,7 @@ pub fn parse(args: []const [:0]const u8) !?Options {
     while (i < args.len) : (i += 1) {
         const arg = args[i];
         if (std.mem.eql(u8, arg, "--help")) return null;
-        if (std.mem.eql(u8, arg, "--repo")) {
+        if (std.mem.eql(u8, arg, "--repo") or std.mem.eql(u8, arg, "-C")) {
             i += 1;
             if (i == args.len) return error.MissingArgument;
             repo = args[i];
@@ -90,6 +92,9 @@ test "one review request, with repo independent of argument order" {
     const t = std.testing;
     try t.expect((try parse(&.{})).?.request == .working_tree);
     try t.expect((try parse(&.{ "--repo", ".." })).?.request == .working_tree);
+    const other = (try parse(&.{ "-C", "../other", "HEAD" })).?;
+    try t.expectEqualStrings("../other", other.repo);
+    try t.expectEqualStrings("HEAD", other.request.commit);
     try t.expectEqualStrings("HEAD", (try parse(&.{"HEAD"})).?.request.commit);
     try t.expectEqualStrings("HEAD~1", (try parse(&.{ "--repo", "..", "HEAD~1" })).?.request.commit);
     const local = (try parse(&.{ "--working-tree", "--repo", ".." })).?;
@@ -100,6 +105,7 @@ test "one review request, with repo independent of argument order" {
     try t.expectEqualStrings("-", (try parse(&.{"-"})).?.request.patch);
     try t.expect(try parse(&.{"--help"}) == null);
     try t.expectError(error.MissingArgument, parse(&.{"--repo"}));
+    try t.expectError(error.MissingArgument, parse(&.{"-C"}));
     try t.expectError(error.MissingArgument, parse(&.{"--patch"}));
     try t.expectError(error.InvalidArguments, parse(&.{ "--working-tree", "--staged" }));
     try t.expectError(error.InvalidArguments, parse(&.{ "--patch", "a", "--patch", "b" }));

@@ -66,6 +66,6 @@ pub fn draw(self: *Help, ctx: *tui.Context, review: bool, theme: *const Theme) v
             const heading = line.len < 20;
             ctx.line(range.area, i, line, .{ .fg = if (heading) theme.hunk.fg else theme.code, .bold = heading });
         }
-        if (content.height > 0) ctx.line(content, content.rows() - 1, if (body.height < count) " Esc close    Ctrl+Q quit    Up/Down scroll " else " Esc close    Ctrl+Q quit ", ctx.style.window_title);
+        if (content.height > 0) ctx.line(content, content.rows() - 1, if (body.height < count) " Esc close    Ctrl+Q quit    Up/Down scroll " else " Esc close    Ctrl+Q quit ", theme.help_footer);
     }
 }
