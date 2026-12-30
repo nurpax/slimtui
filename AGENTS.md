@@ -42,6 +42,8 @@ appearance or terminal behavior matters.
 
 ## Zig conventions
 
+- In doc comments, use backticks for field names, function names and other
+  code identifiers, such as `text` and `deinit`.
 - Use `TitleCase.zig` for files with top-level fields, such as `Context.zig`,
   and `snake_case.zig` for namespaces, such as `text_input.zig`.
 - Prefer `var ctx: tui.Context = .init(gpa);`. Keep `.init(...)` when the type
