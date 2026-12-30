@@ -218,7 +218,8 @@ def test_selected_background_preserves_late_focus_paint_and_draw_order():
 
     ctx.replay(fb, draw, [Key.tab])
     assert fb.row_text(1).startswith("xyz")
-    assert fb.cell(3, 1).bg == 117
+    assert all(fb.cell(x, 1).bg == 117 for x in range(3))
+    assert fb.cell(3, 1).bg == 238
     assert fb.cell(20, 1).bg == 22
     assert all(fb.cell(24, y).bg == 19 for y in range(4))
     assert fb.row_text(3).startswith("Footer")

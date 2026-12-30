@@ -145,7 +145,7 @@ def check_api(ctx: Context, fb: Framebuffer) -> None:
             assert_type(ctx.get_item_id(), int | None)
         assert_type(ctx.shortcut(Key.ctrl("q"), scope="global"), bool)
         assert_type(ctx.checkbox("Flag", False, id=42), CheckboxResult)
-        result = ctx.input_text("Name", "")
+        result = ctx.input_text("Name", "", select_all_on_focus=False, select_all=True)
         assert_type(result, InputTextResult)
         assert_type(result.value, str)
         assert_type(result.submitted, bool)

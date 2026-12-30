@@ -592,8 +592,8 @@ test "Down shortcut wins in either order and default movement resumes immediatel
             try ctx.endFrame(&fb);
             try t.expectEqual(if (i == 2) next else query, ctx.focusedId().?);
             try t.expect(fb.cell(0, 0).?.style.bg == .default);
-            try t.expectEqual(@as(u8, if (i == 2) 235 else 238), fb.cell(6, 0).?.style.bg.index);
-            try t.expectEqual(@as(u8, if (i == 2) 235 else 117), fb.cell(12, 0).?.style.bg.index);
+            try t.expectEqual(@as(u8, if (i == 2) 235 else if (i == 3) 117 else 238), fb.cell(6, 0).?.style.bg.index);
+            try t.expectEqual(@as(u8, if (i == 2) 235 else if (i == 3) 238 else 117), fb.cell(12, 0).?.style.bg.index);
             try t.expectEqual(i == 2, fb.cell(0, 1).?.style.bg != .default);
         }
     }
@@ -2930,4 +2930,97 @@ test "terminal Shift+Space advances the multiline caret before the next characte
     const result = ctx.inputTextMultiline("prompt", "a", ctx.contentRect());
     try t.expectEqualStrings("a b", result.value);
     try ctx.endFrame(&session.target);
+}
+
+test "single-line selection survives redraw, rejects oversized paste and edits whole graphemes" {
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 16, 1);
+    defer fb.deinit();
+    var value: ui.FixedTextBuffer(6) = .{};
+    try value.set("猫é");
+    const Step = struct {
+        events: []const ui.Event = &.{},
+        select: bool = false,
+        expected: []const u8,
+        highlighted: bool = false,
+    };
+    for ([_]Step{
+        .{ .select = true, .expected = "猫é", .highlighted = true },
+        .{ .expected = "猫é", .highlighted = true },
+        .{ .events = &.{.{ .paste = "toolong" }}, .expected = "猫é", .highlighted = true },
+        .{ .events = &.{.press(.right)}, .expected = "猫é" },
+        .{ .events = &.{.press(.shift(.left))}, .expected = "猫é" },
+        .{ .events = &.{.{ .text = "!" }}, .expected = "猫!" },
+        .{ .events = &.{ .press(.home), .press(.shift(.right)), .press(.delete) }, .expected = "!" },
+        .{ .select = true, .events = &.{.{ .paste = "123456" }}, .expected = "123456" },
+        .{ .select = true, .events = &.{.press(.backspace)}, .expected = "" },
+    }) |step| {
+        ctx.beginFrame(.{ .size = fb.size(), .events = step.events });
+        ctx.focusNextItem(.always);
+        _ = ctx.inputTextInto("##input", value.view(), .{ .select_all = step.select });
+        try ctx.endFrame(&fb);
+        try t.expectEqualStrings(step.expected, value.slice());
+        if (step.highlighted) {
+            try t.expectEqual(ctx.style.input_caret.bg.?, fb.cell(0, 0).?.style.bg);
+            try t.expectEqual(ctx.style.input_caret.bg.?, fb.cell(2, 0).?.style.bg);
+        }
+    }
+}
+
+test "single-line keyboard focus selects once and popup restoration preserves the caret" {
+    for ([_]ui.Key{ .tab, .shift(.tab), .down }) |key| {
+        var ctx: ui.Context = .init(a);
+        defer ctx.deinit();
+        var fb: ui.Framebuffer = try .init(a, 32, 6);
+        defer fb.deinit();
+        var value: ui.FixedTextBuffer(20) = .{};
+        try value.set("old");
+        for (0..8) |i| {
+            const events: []const ui.Event = switch (i) {
+                1 => &.{.press(key)},
+                3 => &.{ .{ .text = "ab" }, .press(.left) },
+                7 => &.{.{ .text = "!" }},
+                else => &.{},
+            };
+            ctx.beginFrame(.{ .size = fb.size(), .events = events });
+            _ = ctx.button("Start");
+            _ = ctx.inputTextInto("##query", value.view(), .{});
+            if (i == 4) ctx.openPopup("Demo");
+            if (ctx.beginPopupModal("Demo", .{ .width = 12, .height = 4 })) {
+                _ = ctx.button("OK");
+                if (i == 5) ctx.closeCurrentPopup();
+                ctx.endPopup();
+            }
+            try ctx.endFrame(&fb);
+            if (i == 1 or i == 2) {
+                try t.expectEqualStrings("old", value.slice());
+                try t.expectEqual(ctx.style.input_caret.bg.?, fb.cell(0, 1).?.style.bg);
+            }
+        }
+        try t.expectEqualStrings("a!b", value.slice());
+    }
+}
+
+test "mouse places caret at a visible grapheme with or without prior focus" {
+    for ([_]bool{ true, false }) |focus| {
+        var ctx: ui.Context = .init(a);
+        defer ctx.deinit();
+        var fb: ui.Framebuffer = try .init(a, 32, 3);
+        defer fb.deinit();
+        const point: ui.Point = .{ .x = 4, .y = 1 };
+        for (0..4) |i| {
+            ctx.beginFrame(.{ .size = fb.size(), .events = switch (i) {
+                0 => &.{},
+                1 => &.{.{ .mouse_down = point }},
+                2 => &.{.{ .mouse_up = point }},
+                else => &.{.{ .text = "!" }},
+            } });
+            _ = ctx.button("Start");
+            if (focus) ctx.focusNextItem(.always);
+            const r = ctx.inputText("Q", "a猫b");
+            if (i == 3) try t.expectEqualStrings("a!猫b", r.value);
+            try ctx.endFrame(&fb);
+        }
+    }
 }

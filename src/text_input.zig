@@ -24,6 +24,7 @@ pub fn handles(event: Event, multiline: bool) bool {
         .key => |key| switch (key) {
             .left, .right, .home, .end, .backspace, .delete, .enter => true,
             .up, .down => multiline,
+            Key.shift(.left), Key.shift(.right), Key.shift(.home), Key.shift(.end) => !multiline,
             else => key.printable() != null or (multiline and newline(key)),
         },
         else => false,
@@ -52,6 +53,8 @@ fn previous(text: []const u8, offset: usize) usize {
 
 pub const Caret = struct {
     pos: usize = std.math.maxInt(usize),
+    anchor: ?usize = null,
+    select_on_focus: bool = false,
     // A soft boundary can represent the end of one row or the start of the next.
     at_row_end: bool = false,
     preferred_column: ?usize = null,
@@ -77,6 +80,12 @@ pub fn edit(arena: Allocator, value: []const u8, caret: *Caret, events: []const 
         }
     }
     var pos = boundary(text.items, caret.pos);
+    if (layout != null) {
+        caret.anchor = null;
+        caret.select_on_focus = false;
+    }
+    if (caret.anchor) |anchor| caret.anchor = boundary(text.items, anchor);
+    if (caret.anchor == pos) caret.anchor = null;
     var submitted = false;
     for (events) |event| {
         if (!event.is(.up) and !event.is(.down)) caret.preferred_column = null;
@@ -89,6 +98,9 @@ pub fn edit(arena: Allocator, value: []const u8, caret: *Caret, events: []const 
             else => {},
         };
         caret.at_row_end = false;
+        const anchor = caret.anchor orelse pos;
+        const lo = @min(anchor, pos);
+        const hi = @max(anchor, pos);
         var buf: [4]u8 = undefined;
         const bytes = switch (event) {
             .text => |s| grid.copyText(arena, s),
@@ -102,19 +114,22 @@ pub fn edit(arena: Allocator, value: []const u8, caret: *Caret, events: []const 
                     submitted = true;
                     continue;
                 },
-                .home, .end, .left, .right => {
-                    pos = switch (key) {
+                .home, .end, .left, .right, Key.shift(.home), Key.shift(.end), Key.shift(.left), Key.shift(.right) => {
+                    const extend = key.modifiers().shift;
+                    pos = switch (key.base()) {
                         .home => 0,
                         .end => text.items.len,
-                        .left => previous(text.items, pos),
-                        .right => boundary(text.items, pos + 1),
+                        .left => if (!extend and lo != hi) lo else previous(text.items, pos),
+                        .right => if (!extend and lo != hi) hi else boundary(text.items, pos + 1),
                         else => unreachable,
                     };
+                    caret.anchor = if (extend and anchor != pos) anchor else null;
                     continue;
                 },
                 .backspace, .delete => {
-                    const start = if (key == .backspace) previous(text.items, pos) else pos;
-                    const end = if (key == .backspace) pos else boundary(text.items, pos + 1);
+                    const start = if (lo == hi and key == .backspace) previous(text.items, pos) else lo;
+                    const end = if (lo == hi and key == .delete) boundary(text.items, pos + 1) else hi;
+                    caret.anchor = null;
                     text.replaceRange(arena, start, end - start, "") catch oom();
                     pos = boundary(text.items, start);
                     continue;
@@ -123,9 +138,12 @@ pub fn edit(arena: Allocator, value: []const u8, caret: *Caret, events: []const 
             },
             else => unreachable,
         };
-        if (limit) |max| if (bytes.len > max -| text.items.len) continue;
-        text.insertSlice(arena, pos, bytes) catch oom();
-        pos = boundary(text.items, pos + bytes.len);
+        if (bytes.len == 0) continue;
+        const removed = hi - lo;
+        if (limit) |max| if (bytes.len > max -| (text.items.len - removed)) continue;
+        text.replaceRange(arena, lo, removed, bytes) catch oom();
+        caret.anchor = null;
+        pos = boundary(text.items, lo + bytes.len);
     }
     caret.pos = pos;
     return .{ .value = text.items, .changed = !std.mem.eql(u8, value, text.items), .submitted = submitted };
@@ -174,6 +192,22 @@ pub fn view(text: []const u8, caret: ?usize, width: usize, method: grid.WidthMet
         end += bytes.len;
     }
     return .{ .bytes = text[start..end], .padding = space, .caret_x = caret_x, .caret_text = caret_text };
+}
+
+/// Internal only. Paint the visible selection in the caret's draw slot.
+pub fn singleLineView(text: []const u8, caret: Caret, width: usize, method: grid.WidthMethod) View {
+    const anchor = caret.anchor orelse return view(text, caret.pos, width, method);
+    // Show the beginning of a fully selected query, even in a one-cell field.
+    const all = anchor == 0 and caret.pos == text.len;
+    var visible = view(text, if (all) null else caret.pos, width, method);
+    const start = rowOffset(text, visible.bytes);
+    const lo = @max(start, @min(anchor, caret.pos));
+    const hi = @min(start + visible.bytes.len, @max(anchor, caret.pos));
+    if (lo < hi) {
+        visible.caret_x = @intCast(grid.width(text[start..lo], method));
+        visible.caret_text = text[lo..hi];
+    }
+    return visible;
 }
 
 // A row borrows the normalized source. A break can omit a newline or a
@@ -300,17 +334,24 @@ fn move(arena: Allocator, text: []const u8, caret: *Caret, layout: Layout, event
         .down => if (i + 1 == rows.len) return pos else i + 1,
         else => unreachable,
     };
-    var col = caret.preferred_column orelse grid.width(text[start..pos], layout.method);
+    const col = caret.preferred_column orelse grid.width(text[start..pos], layout.method);
     caret.preferred_column = col;
-    var result = rowOffset(text, rows[dest]);
-    var it = vx.unicode.graphemeIterator(rows[dest]);
+    const result = rowOffset(text, rows[dest]) + byteAtColumn(rows[dest], col, layout.method);
+    caret.at_row_end = result == rowOffset(text, rows[dest]) + rows[dest].len;
+    return result;
+}
+
+/// Internal only. Both cells of a wide grapheme map to its leading byte.
+pub fn byteAtColumn(row: []const u8, column: usize, method: grid.WidthMethod) usize {
+    var col = column;
+    var result: usize = 0;
+    var it = vx.unicode.graphemeIterator(row);
     while (it.next()) |g| {
-        const bytes = g.bytes(rows[dest]);
-        const n = vx.gwidth.gwidth(bytes, layout.method);
+        const bytes = g.bytes(row);
+        const n = vx.gwidth.gwidth(bytes, method);
         if (n > col) break;
         result += bytes.len;
         col -= n;
     }
-    caret.at_row_end = result == rowOffset(text, rows[dest]) + rows[dest].len;
     return result;
 }

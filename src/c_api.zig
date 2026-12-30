@@ -241,13 +241,13 @@ const InputTextResult = extern struct {
     submitted: bool,
 };
 export fn st_input_text(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8) InputTextResult {
-    return st_input_text_ex(ctx, label, value, 16, null);
+    return st_input_text_ex(ctx, label, value, 16, null, true, false);
 }
-export fn st_input_text_ex(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8, width: i32, max: ?*const usize) InputTextResult {
-    return inputText(ctx, label, value, .{ .width = width, .max_bytes = if (max) |m| m.* else null });
+export fn st_input_text_ex(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8, width: i32, max: ?*const usize, select_all_on_focus: bool, select_all: bool) InputTextResult {
+    return inputText(ctx, label, value, .{ .width = width, .max_bytes = if (max) |m| m.* else null, .select_all_on_focus = select_all_on_focus, .select_all = select_all });
 }
-export fn st_input_text_in(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8, area: Rect, max: ?*const usize) InputTextResult {
-    return inputText(ctx, label, value, .{ .area = area.rect(), .max_bytes = if (max) |m| m.* else null });
+export fn st_input_text_in(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8, area: Rect, max: ?*const usize, select_all_on_focus: bool, select_all: bool) InputTextResult {
+    return inputText(ctx, label, value, .{ .area = area.rect(), .max_bytes = if (max) |m| m.* else null, .select_all_on_focus = select_all_on_focus, .select_all = select_all });
 }
 fn inputText(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8, options: Context.InputOptions) InputTextResult {
     const result = ctx.inputTextEx(std.mem.span(label), std.mem.span(value), options);

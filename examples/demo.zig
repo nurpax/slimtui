@@ -492,7 +492,7 @@ test "F2 changes the theme without resetting the focused control or input" {
     try frame(&demo, &ctx, &fb, 0, &.{ .press(.f2), .press(.char('b')) });
     try t.expectEqual(Theme.Name.Paper, demo.theme);
     try t.expectEqual(field_id, ctx.focusedId().?);
-    try t.expectEqualStrings("Review changesab", demo.inputs.values[0].slice());
+    try t.expectEqualStrings("ab", demo.inputs.values[0].slice());
     try t.expectEqualStrings("┌", fb.cell(17, 1).?.char.grapheme);
     try t.expectEqual(ctx.style.input_focused.bg.?, fb.cell(29, 2).?.style.bg);
     try frame(&demo, &ctx, &fb, 0, &.{.press(.f2)});
@@ -745,14 +745,15 @@ test "input styles compare the same text without leaking local overrides" {
     try t.expectEqual(Page.inputs, demo.page);
     try t.expectEqual(original, ctx.style.input);
     try t.expectEqualStrings("R", fb.cell(29, 2).?.char.grapheme);
-    try t.expectEqual(238, fb.cell(29, 2).?.style.bg.index);
-    try t.expectEqual(117, fb.cell(43, 2).?.style.bg.index);
+    try t.expectEqual(117, fb.cell(29, 2).?.style.bg.index);
+    try t.expectEqual(238, fb.cell(43, 2).?.style.bg.index);
     try t.expectEqual(235, fb.cell(31, 4).?.style.bg.index);
     try frame(&demo, &ctx, &fb, 0, &.{ .press(.tab), .press(.char('q')), .press(.char('1')) });
-    try t.expectEqualStrings("Review changesq1", demo.inputs.values[1].slice());
+    try t.expectEqualStrings("q1", demo.inputs.values[1].slice());
     try t.expectEqual(ctx.style.window_border.fg, fb.cell(29, 4).?.style.fg);
     try frame(&demo, &ctx, &fb, 0, &.{.press(.tab)});
-    try t.expect(fb.cell(31, 6).?.style.bg == .default);
+    try t.expectEqual(ctx.style.input_caret.bg.?, fb.cell(31, 6).?.style.bg);
+    try t.expect(fb.cell(45, 6).?.style.bg == .default);
     try frame(&demo, &ctx, &fb, 0, &.{.press(.tab)});
     try t.expectEqual(ctx.style.window_border.fg, fb.cell(29, 8).?.style.fg);
     try frame(&demo, &ctx, &fb, 0, &.{ .press(.escape), .press(.char('1')) });

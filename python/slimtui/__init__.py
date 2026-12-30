@@ -339,12 +339,17 @@ class Context(_native.Context):
     def input_text(
         self, label: str, value: str, *, width: int | None = None,
         max_bytes: int | None = None, area: Rect | None = None,
+        select_all_on_focus: bool = True, select_all: bool = False,
     ) -> InputTextResult:
-        """Fill the first row of area, or use width editing cells at the cursor (default 16)."""
+        """Fill the first row of area, or use width editing cells at the cursor (default 16).
+
+        Keyboard navigation and explicit focus changes select all by default.
+        Click to place the caret. Set select_all for one draw to reselect the value.
+        """
         if area is not None and width is not None:
             raise ValueError("specify either area or width")
         return InputTextResult(*self._input_text(
-            label, value, 16 if width is None else width, max_bytes, area
+            label, value, 16 if width is None else width, max_bytes, area, select_all_on_focus, select_all
         ))
 
     def input_text_multiline(self, name: str, value: str, area: Rect) -> InputTextResult:

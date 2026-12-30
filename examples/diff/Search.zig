@@ -86,7 +86,6 @@ fn focusPane(ctx: *tui.Context, pane: Pane) void {
 }
 
 fn beginSearch(self: *Search, ctx: *tui.Context, doc: ?*Document) void {
-    self.clear();
     self.origin = .{
         .top = if (doc) |d| d.scroll().top else 0,
         .column = if (doc) |d| d.column else 0,
@@ -128,7 +127,7 @@ pub fn bar(self: *Search, ctx: *tui.Context, gpa: std.mem.Allocator, doc: ?*Docu
     var changed = false;
     if (editing) {
         if (!focused) self.beginSearch(ctx, doc);
-        const result = ctx.inputTextInto(label, self.query.view(), .{ .area = field });
+        const result = ctx.inputTextInto(label, self.query.view(), .{ .area = field, .select_all = opening });
         changed = result.changed;
         if (result.submitted) focusPane(ctx, .preview);
     } else {

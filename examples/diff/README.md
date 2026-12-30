@@ -47,6 +47,8 @@ deletion and an addition.
 ## Search and copy
 
 Ctrl+F or `/` starts a case-sensitive literal search in the current preview.
+Reopening search selects the query. Type to replace it or use Shift with
+Left, Right, Home or End to adjust the selection.
 In hunks mode, only lines in the patch participate. F3 and Shift+F3 cycle
 through matches. While editing, Esc returns to the original position. Enter
 keeps the new position and highlights. Press Esc after Enter to clear the

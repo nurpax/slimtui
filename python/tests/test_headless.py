@@ -680,3 +680,21 @@ def test_viewport_result_keeps_its_own_drawing_area():
         for y, index in enumerate(first):
             ctx.line(first.area, y, str(index))
     assert fb.row_text(0).startswith(" 2 ")
+
+
+@pytest.mark.parametrize("auto", [True, False])
+def test_input_selection_on_tab_and_explicit_request(auto):
+    ctx, fb = Context(), Framebuffer(32, 3)
+    value = "old"
+
+    def draw(ui):
+        nonlocal value
+        ui.button("Start")
+        value = ui.input_text("Find", value, select_all_on_focus=auto).value
+
+    ctx.replay(fb, draw, [Key.tab, Event.text("x")])
+    assert value == ("x" if auto else "oldx")
+    with ctx.frame(fb):
+        ctx.input_text("Find", value, area=ctx.content_rect(), select_all=True)
+    with ctx.frame(fb, [Event.text("new")]):
+        assert ctx.input_text("Find", value, area=ctx.content_rect()).value == "new"

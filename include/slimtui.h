@@ -108,11 +108,15 @@ typedef struct { const char *data; size_t len; } StLine;
 /* Borrowed rows, valid until the next frame. */
 const StLine *st_wrap_text(StContext *, const char *text, int32_t width, size_t *count);
 StInputTextResult st_input_text(StContext *, const char *label, const char *value);
+/* Keyboard and explicit focus changes select all by default. Pass false for
+   select_all_on_focus to opt out. select_all requests selection on this draw. */
 StInputTextResult st_input_text_ex(StContext *, const char *label, const char *value,
-                                     int32_t width, const size_t *max_bytes);
+                                     int32_t width, const size_t *max_bytes,
+                                     bool select_all_on_focus, bool select_all);
 /* The first row includes the label and editable cells. */
 StInputTextResult st_input_text_in(StContext *, const char *label, const char *value,
-                                     StRect area, const size_t *max_bytes);
+                                     StRect area, const size_t *max_bytes,
+                                     bool select_all_on_focus, bool select_all);
 
 typedef struct { StRect first, second; } StSplit;
 typedef struct { size_t top, max_top; } StViewport;

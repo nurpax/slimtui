@@ -23,9 +23,9 @@ pub const context_menu_key: Key = .shift(.f10);
 pub const ShortcutScope = enum { local, global };
 pub const Cond = enum { always, once, appearing };
 pub const Options = struct { id: ?IdKey = null, shortcut: ?Key = null };
-pub const InputOptions = struct { id: ?IdKey = null, area: ?grid.Rect = null, width: i32 = 16, max_bytes: ?usize = null };
+pub const InputOptions = struct { id: ?IdKey = null, area: ?grid.Rect = null, width: i32 = 16, max_bytes: ?usize = null, select_all_on_focus: bool = true, select_all: bool = false };
 pub const InputTextResult = field.Result;
-pub const FixedInputOptions = struct { id: ?IdKey = null, area: ?grid.Rect = null, width: i32 = 16 };
+pub const FixedInputOptions = struct { id: ?IdKey = null, area: ?grid.Rect = null, width: i32 = 16, select_all_on_focus: bool = true, select_all: bool = false };
 pub const EditResult = struct { changed: bool, submitted: bool };
 const TextBufferView = @import("text_buffer.zig").TextBufferView;
 pub const Event = union(enum) {
@@ -506,7 +506,7 @@ pub fn beginFrame(self: *Context, input: FrameInput) void {
         const first = self.queue.items[self.head];
         if (first != .mouse_down and first != .mouse_up) self.route.last_click = null;
         // Resolve ownership before any shortcut can run, even if drawn first.
-        if (field.handles(first, true)) {
+        if (field.handles(first, true) or field.handles(first, false)) {
             for (self.keyboard_targets) |target| {
                 if (target.id != self.route.focused or target.field_kind == .none or !field.handles(first, target.field_kind == .multiline)) continue;
                 self.edit_target = target.id;
@@ -527,7 +527,7 @@ pub fn beginFrame(self: *Context, input: FrameInput) void {
         }
         self.transition = first;
         self.dispatch(first);
-        if (self.route.focused != self.before.focused) self.route.caret = .{};
+        if (self.route.focused != self.before.focused) self.route.caret = .{ .select_on_focus = first == .key };
         self.head += 1;
     }
 }
@@ -699,7 +699,7 @@ pub fn endFrame(self: *Context, fb: *grid.Framebuffer) error{ UnbalancedScope, S
     // A late shortcut can still claim the arrow. Commit only a submitted destination.
     if (self.unclaimed != null and self.containsTarget(self.arrow_target)) {
         self.route.focused = self.arrow_target;
-        self.route.caret = .{};
+        self.route.caret = .{ .select_on_focus = true };
         if (self.arrow_paint) |paint| paint.list.focus_paint = paint;
     }
     if (self.route.focused != self.before.focused) self.revealFocus();
@@ -1160,6 +1160,7 @@ pub fn focusWindow(self: *Context, name: []const u8) bool {
         self.window.list.focus_paint = null;
         self.route.focused = target;
         self.route.caret = if (target == state.last_focus) state.caret else .{};
+        self.route.caret.select_on_focus = true;
         self.follow_up = true;
     }
     return true;
@@ -1536,7 +1537,7 @@ fn register(self: *Context, id: Id, bounds: grid.Rect, field_kind: FieldKind) Re
             if (set and self.route.focused != id) {
                 self.window.list.focus_paint = null;
                 self.route.focused = id;
-                self.route.caret = .{};
+                self.route.caret = .{ .select_on_focus = true };
             }
         };
         self.current.append(self.gpa, .{
@@ -1640,12 +1641,15 @@ fn control(self: *Context, label: anytype, opts: Options, check: ?*bool) bool {
 }
 
 /// Edit application storage in place. Each insertion must fit in full.
+/// Selection options work as in `inputTextEx`.
 pub fn inputTextInto(self: *Context, label: []const u8, buffer: TextBufferView, opts: FixedInputOptions) EditResult {
     const result = self.inputTextEx(label, buffer.slice(), .{
         .id = opts.id,
         .width = opts.width,
         .area = opts.area,
         .max_bytes = buffer.bytes.len,
+        .select_all_on_focus = opts.select_all_on_focus,
+        .select_all = opts.select_all,
     });
     if (result.changed) buffer.set(result.value) catch unreachable;
     return .{ .changed = result.changed, .submitted = result.submitted };
@@ -1656,6 +1660,9 @@ pub fn inputText(self: *Context, label: []const u8, value: []const u8) InputText
     return self.inputTextEx(label, value, .{});
 }
 
+/// Keyboard navigation and explicit focus changes select the value unless
+/// `select_all_on_focus` is false. A click places the caret. Set `select_all`
+/// for one draw to select an already focused value before editing.
 pub fn inputTextEx(self: *Context, label: []const u8, value: []const u8, opts: InputOptions) InputTextResult {
     const arena = self.scratch.allocator();
     const id = self.getId(opts.id orelse .{ .str = label });
@@ -1679,16 +1686,32 @@ pub fn inputTextEx(self: *Context, label: []const u8, value: []const u8, opts: I
     const focused = self.active() and eligible and self.route.focused == id;
     const route = self.windowRoute();
     var caret = if (route.focused == id) route.caret else field.Caret{};
+    // Prepare the prospective arrow destination too. Its paint is applied
+    // only if no shortcut claims the arrow by the end of this draw.
+    const arrow = self.active() and self.arrow_target == id and self.unclaimed != null;
+    if ((focused and opts.select_all) or (opts.select_all_on_focus and (caret.select_on_focus or arrow)))
+        caret = .{ .anchor = 0 };
+    caret.select_on_focus = false;
     const result = field.edit(arena, value, &caret, if (self.active() and eligible and self.edit_target == id) self.edits else &.{}, opts.max_bytes, null);
-    if (focused) self.route.caret = caret.stored(result.value.len);
+    const edit_area = bounds.insetColumns(prefix_width, 0);
+    const width = edit_area.columns();
+    if (focused) {
+        if (self.itemMousePress()) |point| {
+            const column: usize = @intCast(@max(0, point.x -| edit_area.x));
+            const shown = if (self.before.focused == id)
+                field.singleLineView(result.value, caret, width, self.width_method)
+            else
+                field.view(result.value, null, width, self.width_method);
+            caret = .{ .pos = field.rowOffset(result.value, shown.bytes) + field.byteAtColumn(shown.bytes, column, self.width_method) };
+        }
+        self.route.caret = caret.stored(result.value.len);
+    }
     const style = if (self.disabled) self.style.input_disabled else self.style.input;
     if (caption.len != 0) {
         var label_style = self.style.text;
         if (self.disabled) label_style.dim = true;
         self.window.list.record(self.window.cursor, caption, label_style);
     }
-    const edit_area = bounds.insetColumns(prefix_width, 0);
-    const width = edit_area.columns();
     const paint = if (eligible) self.focusPaint(id, self.style.input_focused) else null;
     const base = field.view(result.value, null, width, self.width_method);
     const display = self.window.list.paddedLine(edit_area, base);
@@ -1696,7 +1719,7 @@ pub fn inputTextEx(self: *Context, label: []const u8, value: []const u8, opts: I
     self.advance(bounds);
     if (paint) |highlight| {
         if (width != 0) {
-            const view = field.view(result.value, caret.pos, width, self.width_method);
+            const view = field.singleLineView(result.value, caret, width, self.width_method);
             if (view.bytes.ptr != base.bytes.ptr or view.bytes.len != base.bytes.len)
                 highlight.text = self.window.list.paddedLine(edit_area, view);
             highlight.caret = .{

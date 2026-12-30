@@ -938,6 +938,16 @@ test "find highlights visible matches, wraps, pans and keeps typing local to the
     try t.expect(!ctx.quitRequested());
     try t.expectEqualStrings("query", search.query.slice());
     try t.expectEqual(3, search.count());
+    for ([_]tui.Key{ .ctrl('f'), .char('/') }) |key| {
+        try frame(&app, &ctx, &fb, .press(.enter));
+        try frame(&app, &ctx, &fb, .press(key));
+        try frame(&app, &ctx, &fb, null);
+        try t.expectEqualStrings("query", search.query.slice());
+        try t.expectEqual(3, search.count());
+        try frame(&app, &ctx, &fb, .{ .text = "q" });
+        try t.expectEqualStrings("q", search.query.slice());
+        try frame(&app, &ctx, &fb, .{ .text = "uery" });
+    }
     try t.expectEqual(app.theme.current_match.bg.?, fb.cell(51, 2).?.style.bg);
     try t.expectEqual(app.theme.match.bg.?, fb.cell(57, 2).?.style.bg);
     try t.expectEqual(app.theme.deletion, fb.cell(56, 2).?.style.bg);
@@ -1018,8 +1028,8 @@ test "changing files retains highlights without selecting or revealing a match" 
     try frame(&app, &ctx, &fb, .press(.f3));
     try t.expectEqual(1, search.current);
     try frame(&app, &ctx, &fb, .press(.ctrl('f')));
-    try t.expectEqualStrings("", search.query.slice());
-    try t.expectEqual(0, search.count());
+    try t.expectEqualStrings("hit", search.query.slice());
+    try t.expectEqual(3, search.count());
     try frame(&app, &ctx, &fb, .{ .text = "old" });
     try t.expectEqualStrings("old", search.query.slice());
     try t.expectEqual(1, search.count());

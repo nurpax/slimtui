@@ -907,12 +907,14 @@ NB_MODULE(_native, m) {
             return std::tuple{nb::str(r.value, r.value_len), r.changed, r.submitted};
         }, "name"_a, "value"_a, "area"_a)
         .def("_input_text", [](Context &c, nb::str label, nb::str value, int32_t width,
-                               std::optional<size_t> limit, const StRect *area) {
+                               std::optional<size_t> limit, const StRect *area,
+                               bool select_all_on_focus, bool select_all) {
             const auto *max = limit ? &*limit : nullptr;
-            const auto result = area ? st_input_text_in(c.active(), utf8(label), utf8(value), *area, max)
-                                     : st_input_text_ex(c.active(), utf8(label), utf8(value), width, max);
+            const auto result = area ? st_input_text_in(c.active(), utf8(label), utf8(value), *area, max, select_all_on_focus, select_all)
+                                     : st_input_text_ex(c.active(), utf8(label), utf8(value), width, max, select_all_on_focus, select_all);
             return std::tuple{nb::str(result.value, result.value_len), result.changed, result.submitted};
-        }, "label"_a, "value"_a, "width"_a, "max_bytes"_a, "area"_a.none())
+        }, "label"_a, "value"_a, "width"_a, "max_bytes"_a, "area"_a.none(),
+           "select_all_on_focus"_a, "select_all"_a)
         .def("_checkbox", [](Context &c, const TextLike &text, bool value, const ControlId &id) {
             Label label(text);
             auto opts = control_options(id);
