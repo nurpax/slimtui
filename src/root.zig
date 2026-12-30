@@ -1,4 +1,5 @@
 const grid = @import("grid.zig");
+pub const WrappedText = @import("text_input.zig").WrappedText;
 pub const Text = @import("rich_text.zig").Text;
 pub const TextBuilder = @import("rich_text.zig").TextBuilder;
 pub const TextView = @import("rich_text.zig").TextView;

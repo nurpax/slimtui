@@ -1,5 +1,5 @@
 const tui = @import("slimtui");
-const CopyMenu = @This();
+const ContextMenu = @This();
 
 /// Borrow the original bytes from the snapshot, including offscreen columns.
 pub const Line = struct {
@@ -12,14 +12,14 @@ index: usize = 0,
 path: []const u8 = "",
 line: ?Line = null,
 
-pub fn open(self: *CopyMenu, ctx: *tui.Context, pos: tui.Point, index: usize, path: []const u8, line: ?Line) void {
+pub fn open(self: *ContextMenu, ctx: *tui.Context, pos: tui.Point, index: usize, path: []const u8, line: ?Line) void {
     self.index = index;
     self.path = path;
     self.line = line;
     ctx.openPopupAt("copy", pos);
 }
 
-pub fn draw(self: *const CopyMenu, ctx: *tui.Context, area: tui.Rect, top: usize) !void {
+pub fn draw(self: *const ContextMenu, ctx: *tui.Context, area: tui.Rect, top: usize) !void {
     if (!ctx.isPopupOpen("copy")) return;
     if (area.width > 0 and self.index >= top and self.index - top < area.rows()) {
         const row: i32 = @intCast(self.index - top);

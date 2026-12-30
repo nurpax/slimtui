@@ -43,7 +43,8 @@ Application strings can be reused as soon as the widget call returns. During `en
 - A `TextBuilder.view()` expires on the next builder mutation or teardown. When a list row uses a view, keep the builder unchanged through the list call. Never append a slice from the same builder, since growing a buffer can invalidate the source. `toOwnedText(allocator)` transfers the buffers and leaves the builder empty on success. On failure it retains the contents.
 - A widget or drawing call borrows arguments for the call. A Zig `ListRow` stores its label and ID by reference where applicable, so keep their bytes and spans alive through `ctx.list`. A `TextBufferView` borrows the application's buffer and length for the edit. The application owns the resulting contents.
 - Public drawing calls copy the text they need. The internal `DrawList.record` skips this copy for sanitized bytes already guaranteed to live through `endFrame`. Giving it a local formatting buffer would leave a dangling slice.
-- Input results, wrapped rows and conflict diagnostics borrow frame storage until the next `beginFrame` or context teardown. Copy them sooner to keep them. Draw lists are usable only during their frame. A Python draw list raises `RuntimeError` on use after its frame ends.
+- In Zig, `try ctx.wrapTextAlloc(allocator, bytes, width)` returns a `WrappedText` that owns its normalized text and row descriptors. Each row slices that text. The input and context can be released immediately. Call `wrapped.deinit(allocator)` once or release the owning arena. Rewrap when width or character width policy changes.
+- Input results, conflict diagnostics and both the rows and text from `ctx.wrapText()` borrow frame storage until the next `beginFrame` or context teardown. Copy them sooner to keep them. Draw lists are usable only during their frame. A Python draw list raises `RuntimeError` on use after its frame ends.
 - A successful `endFrame` clears the target and replays [draw list commands](../src/DrawList.zig). The [framebuffer](../src/grid.zig) copies graphemes, so its cells survive context teardown. A failed or aborted draw leaves the previous image intact. Read cells before the target is painted again, cleared, resized or destroyed. Free `rowText` with its supplied allocator. A `capture` owns its own cells and bytes and needs `deinit()`.
 - [Zig Text](../src/rich_text.zig) owns its input independently of the context. Passing it by value copies slice descriptors. Only the owner frees the backing allocations. Python rows retain their label, and Python strings and cell snapshots are independent of frame storage. The [C header](../include/slimtui.h) pairs owning handles with destroy functions. Release `st_row_text` results with `st_free_text`.
 
@@ -70,7 +71,7 @@ App
     ├── arena                   file tree, documents, source bytes and tokens
     ├── style_arena             styled lines for the current theme
     ├── search                  owns match counts, borrows document rows
-    └── copy_menu               borrows the current copy target
+    └── context_menu            borrows the current copy target
 ```
 
 A theme change clears cached pointers into `style_arena` before resetting it. The next draw rebuilds visible styled lines from the existing tokens. A refresh builds a new snapshot, restores the selection by path while the old tree is still readable, then destroys the old snapshot. Each snapshot stays at a fixed address because the allocators stored in its tree and documents point back into it.

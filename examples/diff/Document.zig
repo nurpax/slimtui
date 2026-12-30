@@ -6,7 +6,7 @@ const Theme = @import("Theme.zig");
 const Source = @import("highlight.zig").Source;
 const Allocator = std.mem.Allocator;
 const Document = @This();
-const CopyMenu = @import("CopyMenu.zig");
+const ContextMenu = @import("ContextMenu.zig");
 const Search = @import("Search.zig");
 
 pub const Row = struct {
@@ -280,7 +280,7 @@ fn lineRequest(ctx: *tui.Context, area: tui.Rect, visible: []const Row, focused:
     return null;
 }
 
-pub fn draw(self: *Document, ctx: *tui.Context, menu: *CopyMenu, search: *Search, theme: *const Theme, style_arena: Allocator) !void {
+pub fn draw(self: *Document, ctx: *tui.Context, menu: *ContextMenu, search: *Search, theme: *const Theme, style_arena: Allocator) !void {
     const bounds = ctx.contentRect();
     const focused = ctx.isWindowFocused();
     if (self.message.len != 0 or self.visibleRows().len == 0) {

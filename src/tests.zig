@@ -2835,3 +2835,62 @@ fn transferText(allocator: std.mem.Allocator) !void {
 test "toOwnedText transfers both buffers and leaves the builder reusable" {
     try t.checkAllAllocationFailures(a, transferText, .{});
 }
+
+test "allocated wrapping owns normalized bytes and rows after context teardown" {
+    const wrapped: ui.WrappedText = blk: {
+        var ctx: ui.Context = .init(a);
+        defer ctx.deinit();
+        var input = "abc\t猫\r\n\n".*;
+        const result = try ctx.wrapTextAlloc(a, &input, 4);
+        @memset(&input, 'x');
+        break :blk result;
+    };
+    defer wrapped.deinit(a);
+    try t.expectEqualStrings("abc 猫\n\n", wrapped.text);
+    try t.expectEqual(4, wrapped.rows.len);
+    for (wrapped.rows, [_][]const u8{ "abc ", "猫", "", "" }) |row, expected|
+        try t.expectEqualStrings(expected, row);
+}
+
+test "Shift+Space falls back to ordered text insertion unless a shortcut claims it" {
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 20, 3);
+    defer fb.deinit();
+    var value: ui.FixedTextBuffer(16) = .{};
+    ctx.beginFrame(.{ .size = fb.size() });
+    _ = ctx.inputTextInto("Find", value.view(), .{});
+    try ctx.endFrame(&fb);
+    const key = ui.Key.shift(.space);
+    ctx.beginFrame(.{ .size = fb.size(), .events = &.{ .{ .text = "ab" }, .press(.left), .press(key), .{ .text = "x" } } });
+    while (true) {
+        _ = ctx.inputTextInto("Find", value.view(), .{});
+        try ctx.endFrame(&fb);
+        if (!ctx.framePending()) break;
+        ctx.beginFrame(.{ .size = fb.size() });
+    }
+    try t.expectEqualStrings("a xb", value.slice());
+    ctx.beginFrame(.{ .size = fb.size(), .events = &.{.press(key)} });
+    _ = ctx.inputTextInto("Find", value.view(), .{});
+    try t.expect(ctx.shortcut(key));
+    try ctx.endFrame(&fb);
+    try t.expect(!ctx.hasPendingInput());
+}
+
+test "terminal Shift+Space advances the multiline caret before the next character" {
+    var session: ui.HostedTerminal = undefined;
+    try session.init(a);
+    defer session.deinit();
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    try session.begin(&ctx, 30, 5, 0, "");
+    _ = ctx.inputTextMultiline("prompt", "a", ctx.contentRect());
+    try ctx.endFrame(&session.target);
+    try session.begin(&ctx, 30, 5, 1, "\x1b[32;2ub");
+    _ = ctx.inputTextMultiline("prompt", "a", ctx.contentRect());
+    try ctx.endFrame(&session.target);
+    try session.begin(&ctx, 30, 5, 2, "");
+    const result = ctx.inputTextMultiline("prompt", "a", ctx.contentRect());
+    try t.expectEqualStrings("a b", result.value);
+    try ctx.endFrame(&session.target);
+}

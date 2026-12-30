@@ -66,7 +66,7 @@ pub const Caret = struct {
 pub fn edit(arena: Allocator, value: []const u8, caret: *Caret, events: []const Event, limit: ?usize, layout: ?Layout) Result {
     var text: std.ArrayList(u8) = .empty;
     if (layout != null) {
-        appendNormalized(arena, &text, value, '\n');
+        appendNormalized(arena, &text, value, '\n') catch oom();
     } else {
         text.ensureTotalCapacity(arena, value.len) catch oom();
         grid.appendText(arena, &text, value, "�") catch oom();
@@ -94,7 +94,7 @@ pub fn edit(arena: Allocator, value: []const u8, caret: *Caret, events: []const 
             .text => |s| grid.copyText(arena, s),
             .paste => |s| if (layout != null) multilineText(arena, s) else blk: {
                 var paste: std.ArrayList(u8) = .empty;
-                appendNormalized(arena, &paste, std.mem.trimEnd(u8, s, "\r\n"), ' ');
+                appendNormalized(arena, &paste, std.mem.trimEnd(u8, s, "\r\n"), ' ') catch oom();
                 break :blk paste.items;
             },
             .key => |key| switch (key) {
@@ -179,7 +179,35 @@ pub fn view(text: []const u8, caret: ?usize, width: usize, method: grid.WidthMet
 // A row borrows the normalized source. A break can omit a newline or a
 // separating space. Splitting a long word leaves a shared byte boundary.
 pub fn wrap(arena: Allocator, text: []const u8, width: usize, method: grid.WidthMethod) []const []const u8 {
+    return (collectRows(arena, text, width, method) catch oom()).items;
+}
+
+pub const WrappedText = struct {
+    /// Each row is a slice pointing into `text`. Call `deinit` to free both allocations.
+    rows: []const []const u8,
+    text: []const u8,
+
+    pub fn deinit(self: WrappedText, allocator: Allocator) void {
+        allocator.free(self.rows);
+        allocator.free(self.text);
+    }
+};
+
+/// Internal only.
+pub fn wrapAlloc(allocator: Allocator, raw: []const u8, width: usize, method: grid.WidthMethod) !WrappedText {
+    var normalized: std.ArrayList(u8) = .empty;
+    defer normalized.deinit(allocator);
+    try appendNormalized(allocator, &normalized, raw, '\n');
+    const text = try normalized.toOwnedSlice(allocator);
+    errdefer allocator.free(text);
+    var rows = try collectRows(allocator, text, width, method);
+    defer rows.deinit(allocator);
+    return .{ .rows = try rows.toOwnedSlice(allocator), .text = text };
+}
+
+fn collectRows(allocator: Allocator, text: []const u8, width: usize, method: grid.WidthMethod) !std.ArrayList([]const u8) {
     var rows: std.ArrayList([]const u8) = .empty;
+    errdefer rows.deinit(allocator);
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
         var start: usize = 0;
@@ -197,7 +225,7 @@ pub fn wrap(arena: Allocator, text: []const u8, width: usize, method: grid.Width
                 if (std.mem.eql(u8, bytes, " ") and end + 1 < line.len and
                     line[end - 1] != ' ' and line[end + 1] != ' ')
                 {
-                    rows.append(arena, line[start..end]) catch oom();
+                    try rows.append(allocator, line[start..end]);
                     end += 1;
                     start = end;
                     cells = 0;
@@ -206,7 +234,7 @@ pub fn wrap(arena: Allocator, text: []const u8, width: usize, method: grid.Width
                 }
                 // Only carry a partial word if the incoming grapheme still fits.
                 const cut = if (space > start and after_space + n <= width and bytes[0] != ' ') space else end;
-                rows.append(arena, line[start..cut]) catch oom();
+                try rows.append(allocator, line[start..cut]);
                 start = cut;
                 cells = if (cut == end) 0 else after_space;
             }
@@ -217,30 +245,30 @@ pub fn wrap(arena: Allocator, text: []const u8, width: usize, method: grid.Width
                 after_space = 0;
             } else after_space += n;
         }
-        rows.append(arena, line[start..]) catch oom();
+        try rows.append(allocator, line[start..]);
     }
-    return rows.items;
+    return rows;
 }
 
 pub fn multilineText(arena: Allocator, raw: []const u8) []const u8 {
     var out: std.ArrayList(u8) = .empty;
-    appendNormalized(arena, &out, raw, '\n');
+    appendNormalized(arena, &out, raw, '\n') catch oom();
     return out.items;
 }
 
-fn appendNormalized(arena: Allocator, out: *std.ArrayList(u8), raw: []const u8, line_break: u8) void {
-    out.ensureTotalCapacity(arena, raw.len) catch oom();
+fn appendNormalized(arena: Allocator, out: *std.ArrayList(u8), raw: []const u8, line_break: u8) !void {
+    try out.ensureTotalCapacity(arena, raw.len);
     var start: usize = 0;
     for (raw, 0..) |b, i| switch (b) {
         '\r', '\n', '\t' => {
-            grid.appendText(arena, out, raw[start..i], "�") catch oom();
+            try grid.appendText(arena, out, raw[start..i], "�");
             if (b != '\n' or i == 0 or raw[i - 1] != '\r')
-                out.append(arena, if (b == '\t') ' ' else line_break) catch oom();
+                try out.append(arena, if (b == '\t') ' ' else line_break);
             start = i + 1;
         },
         else => {},
     };
-    grid.appendText(arena, out, raw[start..], "�") catch oom();
+    try grid.appendText(arena, out, raw[start..], "�");
 }
 
 pub fn rowOffset(text: []const u8, row: []const u8) usize {

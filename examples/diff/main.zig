@@ -21,7 +21,7 @@ const Snapshot = struct {
     search: @import("Search.zig") = .{},
     tree: model.Tree,
     documents: Document.Cache = .{},
-    copy_menu: @import("CopyMenu.zig") = .{},
+    context_menu: @import("ContextMenu.zig") = .{},
     doc: ?*Document = null,
     selected: ?usize = null,
     last_change: ?*model.Node = null,
@@ -368,7 +368,7 @@ const App = struct {
             defer ctx.endChild();
             ctx.drawList().clearRect(ctx.contentRect(), self.theme.context);
             if (snap.doc) |doc| {
-                try doc.draw(ctx, &snap.copy_menu, &snap.search, self.theme, snap.style_arena.allocator());
+                try doc.draw(ctx, &snap.context_menu, &snap.search, self.theme, snap.style_arena.allocator());
             }
         }
         if (!searching) self.footer(ctx, size, inPreview(ctx));
@@ -403,9 +403,9 @@ const App = struct {
 
         if (result.context_request) |request| {
             const node = snap.tree.nodes.items[request.index];
-            snap.copy_menu.open(ctx, request.pos, request.index, node.path, null);
+            snap.context_menu.open(ctx, request.pos, request.index, node.path, null);
         }
-        try snap.copy_menu.draw(ctx, area.insetRows(1, 0).insetColumns(1, 0), result.top);
+        try snap.context_menu.draw(ctx, area.insetRows(1, 0).insetColumns(1, 0), result.top);
         self.reveal_selection = false;
         snap.selected = result.selected;
         if (snap.current()) |node| {

@@ -745,10 +745,23 @@ pub fn endFrame(self: *Context, fb: *grid.Framebuffer) error{ UnbalancedScope, S
         self.route.focused = null;
     } else self.route.resume_index = null;
     if (!self.containsTarget(self.route.held)) self.route.held = null;
+    // Give even a late shortcut a chance to bind Shift+Space. Reuse its
+    // queue slot so the edit precedes any text already waiting behind it.
+    if (self.unclaimed == Key.shift(.space) and self.route.focused == self.before.focused and
+        isTextField(self.keyboard_targets, self.route.focused) and isTextField(self.current.items, self.route.focused))
+    {
+        self.head -= 1;
+        self.queue.items[self.head] = .press(.space);
+    }
     std.mem.swap(std.ArrayList(Target), &self.current, &self.previous);
     self.deadline = self.frame_deadline;
     self.started = true;
     self.completed_frame = true;
+}
+
+fn isTextField(targets: []const Target, id: ?Id) bool {
+    for (targets) |target| if (target.id == id) return target.field_kind != .none;
+    return false;
 }
 
 fn containsTarget(self: *Context, id: ?Id) bool {
@@ -1678,10 +1691,16 @@ pub fn inputTextEx(self: *Context, label: []const u8, value: []const u8, opts: I
     return result;
 }
 
-/// Wrapped rows borrow frame storage. Blank lines and trailing spaces survive.
+/// The rows and their normalized text expire at the next beginFrame or context teardown.
 pub fn wrapText(self: *Context, bytes: []const u8, width: i32) []const []const u8 {
     const arena = self.scratch.allocator();
     return field.wrap(arena, field.multilineText(arena, bytes), @intCast(@max(0, width)), self.width_method);
+}
+
+/// Own both the row descriptors and a normalized copy of bytes. The result
+/// survives new frames and context teardown. Call deinit with the same allocator.
+pub fn wrapTextAlloc(self: *const Context, allocator: Allocator, bytes: []const u8, width: i32) !field.WrappedText {
+    return field.wrapAlloc(allocator, bytes, @intCast(@max(0, width)), self.width_method);
 }
 
 /// Prompt-style editor. Enter submits, Shift+Enter, Alt+Enter or Ctrl+J inserts a line.
