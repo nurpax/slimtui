@@ -62,6 +62,7 @@ bool st_in_frame(const StContext *);
 void st_abort_frame(StContext *);
 /* NULL on success, otherwise a static error message. */
 const char *st_end_frame(StContext *, StFramebuffer *);
+bool st_had_input(const StContext *);
 bool st_has_pending_input(const StContext *);
 bool st_frame_pending(const StContext *);
 /* Monotonic nanoseconds, using the clock supplied to begin_frame. */
@@ -285,6 +286,7 @@ typedef struct {
 } StPopupOptions;
 void st_open_popup(StContext *, const char *name);
 void st_open_popup_at(StContext *, const char *name, StPoint anchor);
+bool st_item_mouse_press(const StContext *, StPoint *out);
 bool st_item_right_click(const StContext *, StPoint *out);
 bool st_item_context_request(StContext *, StPoint *out);
 bool st_begin_popup(StContext *, const char *name, StPopupOptions);

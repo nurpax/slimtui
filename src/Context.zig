@@ -273,6 +273,7 @@ quit: bool = false,
 in_frame: bool = false,
 started: bool = false,
 completed_frame: bool = false,
+had_input: bool = false,
 follow_up: bool = false,
 deadline: ?u64 = null,
 frame_deadline: ?u64 = null,
@@ -394,6 +395,12 @@ pub fn clickWidget(self: *const Context, id: Id) error{ NoCompletedFrame, Duplic
     return error.MissingTarget;
 }
 
+/// True during a draw that processes queued input, including editor batches
+/// and events consumed by popups. Independent of routing and widget order.
+pub fn hadInput(self: *const Context) bool {
+    return self.in_frame and self.had_input;
+}
+
 pub fn hasPendingInput(self: *const Context) bool {
     return self.head < self.queue.items.len;
 }
@@ -491,9 +498,11 @@ pub fn beginFrame(self: *Context, input: FrameInput) void {
     }) catch oom();
     self.before = self.route;
     // Every path through the input block consumes at least one transition.
-    // Successive input frames share a single final draw without input.
-    self.follow_up = self.started and self.hasPendingInput();
-    if (self.follow_up) {
+    self.had_input = self.started and self.hasPendingInput();
+    // Input schedules a final draw. Focus and layout changes can also
+    // request one during drawing without changing hadInput().
+    self.follow_up = self.had_input;
+    if (self.had_input) {
         const first = self.queue.items[self.head];
         if (first != .mouse_down and first != .mouse_up) self.route.last_click = null;
         // Resolve ownership before any shortcut can run, even if drawn first.
@@ -978,6 +987,16 @@ fn lastVisibleTarget(self: *const Context) ?Target {
     return if (target.id == id and target.depth == self.window.depth) target else null;
 }
 
+/// Return the screen cell of a primary press routed to the last item.
+/// Reading the position leaves the item's drag and release handling intact.
+pub fn itemMousePress(self: *const Context) ?grid.Point {
+    const event = self.transition orelse return null;
+    if (event != .mouse_down or !self.active()) return null;
+    const target = self.lastVisibleTarget() orelse return null;
+    if (self.route.held != target.id or !target.bounds.contains(event.mouse_down)) return null;
+    return event.mouse_down;
+}
+
 /// Return the release position only for a right click on the last item.
 /// The primary action and keyboard focus are unaffected.
 pub fn itemRightClick(self: *const Context) ?grid.Point {
@@ -1152,6 +1171,8 @@ pub fn isWindowFocused(self: *const Context) bool {
     return self.active();
 }
 
+/// Begin a child pane with its own layout and clip. Call endChild only
+/// when this returns true.
 pub fn beginChild(self: *Context, name: []const u8, opts: ChildOptions) bool {
     const win = self.window;
     const id = self.getId(.{ .str = name });

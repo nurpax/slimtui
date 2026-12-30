@@ -321,6 +321,7 @@ test "find owns edits and one Enter before either submission order" {
             ctx.beginFrame(.{ .size = fb.size() });
             if (button_first) try t.expect(!ctx.buttonEx("Find Next", .{ .shortcut = .enter }));
             const r = ctx.inputText("Find", if (i == 0) "" else "for");
+            try t.expect(ctx.hadInput());
             if (!button_first) try t.expect(!ctx.buttonEx("Find Next", .{ .shortcut = .enter }));
             try ctx.endFrame(&fb);
             try t.expectEqualStrings("for", r.value);
@@ -846,6 +847,7 @@ test "a wheel step that reaches the inner edge stays there, the next chains" {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0) &.{} else &.{wheel} });
         _ = ctx.viewport(area, &inner, 7, .{});
         _ = ctx.viewport(area, &outer, 18, .{});
+        try t.expectEqual(i != 0, ctx.hadInput());
         try ctx.endFrame(&fb);
         try t.expectEqual(([_]usize{ 0, 2, 2, 1 })[i], inner.top);
         try t.expectEqual(([_]usize{ 0, 0, 3, 3 })[i], outer.top);
@@ -1200,6 +1202,7 @@ test "input batch schedules one follow-up, timers use the injected clock" {
     while (ctx.framePending()) {
         try t.expect(frames < 5);
         ctx.beginFrame(.{ .size = fb.size(), .events = events, .now = 100 });
+        try t.expectEqual(frames >= 1 and frames <= 3, ctx.hadInput());
         ctx.textFmt("Count: {d}", .{presses});
         if (ctx.button("Step")) presses += 1;
         ctx.wakeAt(500);
@@ -1218,6 +1221,7 @@ test "input batch schedules one follow-up, timers use the injected clock" {
     ctx.abortFrame();
     try t.expectEqual(125, ctx.nextWake().?);
     ctx.beginFrame(.{ .size = fb.size(), .now = 125 });
+    try t.expect(!ctx.hadInput());
     try ctx.endFrame(&fb);
     try t.expect(!ctx.framePending() and ctx.nextWake() == null);
 }
@@ -1646,6 +1650,8 @@ fn settingsFrame(ctx: *ui.Context, fb: *ui.Framebuffer, events: []const ui.Event
             defer ctx.endChild();
             for ([_][]const u8{ "A", "B", "C", "D", "E", "F", "G", "H" }) |label| _ = ctx.button(label);
         }
+        // Discovering the scrollbar requests a redraw even without input.
+        if (events.len == 0) try t.expect(!ctx.hadInput());
         try ctx.endFrame(fb);
         if (!ctx.framePending()) return;
         input = &.{};
@@ -1781,6 +1787,36 @@ test "reserve advances layout without consuming focus or leaving a context menu 
     try t.expectEqual(5, ctx.reserve(.{ .height = 0 }).height);
     try ctx.endFrame(&fb);
     try expectRow(&fb, 1, "                    ");
+}
+
+test "primary press belongs to the clipped child surface or its control once" {
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 20, 6);
+    defer fb.deinit();
+    const surface: ui.Point = .{ .x = 8, .y = 3 };
+    const control: ui.Point = .{ .x = 6, .y = 1 };
+    const hidden: ui.Point = .{ .x = 14, .y = 3 };
+    const events = [_]?ui.Event{
+        null,                       .{ .mouse_down = surface }, null,                      .{ .mouse_drag = control }, .{ .mouse_up = control },
+        .{ .mouse_down = control }, .{ .mouse_up = control },   .{ .mouse_down = hidden }, .{ .mouse_up = hidden },    .{ .right_down = surface },
+        .{ .right_up = surface },   .press(.enter),
+    };
+    for (events, 0..) |event, i| {
+        ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
+        ctx.pushClipRect(ctx.contentRect().takeColumns(12));
+        try t.expect(ctx.beginChild("pane", .{ .focusable = true, .area = .{ .x = 5, .y = 1, .width = 11, .height = 4 } }));
+        const press = ctx.itemMousePress();
+        try t.expectEqual(if (i == 1) surface else null, press);
+        try t.expectEqual(press, ctx.itemMousePress());
+        const item = ctx.invisibleButton("control", .{});
+        try t.expectEqual(if (i == 5) control else null, ctx.itemMousePress());
+        try t.expectEqual(i == 5, item.pressed);
+        try t.expectEqual(i == 6, item.clicked);
+        ctx.endChild();
+        ctx.popClipRect();
+        try ctx.endFrame(&fb);
+    }
 }
 
 test "invisible button owns a drag through outside release and preserves relative coordinates" {
@@ -2627,6 +2663,7 @@ test "context menu fits at screen edge and consumes outside clicks" {
         try t.expect(!ctx.button("Go"));
         const open = ctx.beginPopupContextItem(.{ .width = 11, .height = 3 });
         try t.expectEqual(i == 2 or i == 3 or i >= 6, open);
+        try t.expectEqual(event != null, ctx.hadInput());
         if (open) {
             defer ctx.endPopup();
             try t.expectEqual(ui.Rect{ .x = 11, .y = 4, .width = 11, .height = 3 }, ctx.windowRect());

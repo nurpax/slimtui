@@ -80,6 +80,11 @@ A manual host can use `framePending()` to drain immediate work. Python
 Keep side effects behind actions. Store a transient message and its expiry in
 application state if it should stay visible across redraws.
 
+To dismiss a notice on the next input, check `ctx.hadInput()` (Python
+`tui.had_input()`) before handling actions that can create a new notice.
+It includes edits and popup input, even after a widget consumes them.
+A redraw alone leaves the notice in place.
+
 See [testing a UI](testing.md) for examples of replaying input and checking the screen.
 
 ## Identity and input routing
@@ -130,6 +135,11 @@ Choose a primitive according to what the region needs.
 | Two resizable rectangles | `split` manages the divider and returns geometry |
 | Independent layout, scrolling and focus within a pane | `beginChild` establishes a child scope inside a rectangle |
 | A layer above the current UI | `openPopup` and `beginPopupModal` give the popup its own draw list and input layer |
+
+A focusable child registers its surface as the last item. Before submitting
+another item, use `ctx.itemMousePress()` (Python `tui.item_mouse_press()`)
+to select a row on primary press. It returns a screen position only when
+the surface received the press. A control on top takes priority.
 
 Only end a scope that opened successfully. Put `defer ctx.endChild();` inside
 the successful `if` branch. A child shares its parent's drawing layer.

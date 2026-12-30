@@ -680,6 +680,7 @@ NB_MODULE(_native, m) {
         .def("begin_frame", &Context::begin_frame, "fb"_a, "events"_a = nb::tuple(), "now_ns"_a = 0)
         .def("end_frame", &Context::end_frame, "fb"_a)
         .def("abort_frame", [](Context &c) { st_abort_frame(c.active()); c.host.reset(); })
+        .def("had_input", [](Context &c) { return st_had_input(c.ctx); })
         .def("has_pending_input", [](Context &c) { return st_has_pending_input(c.ctx); })
         .def("frame_pending", [](Context &c) { return st_frame_pending(c.ctx); })
         .def_prop_ro("now_ns", [](Context &c) { return st_now_ns(c.active()); })
@@ -762,6 +763,11 @@ NB_MODULE(_native, m) {
         .def("open_popup_at", [](Context &c, nb::str name, Point pos) {
             st_open_popup_at(c.active(), utf8(name), {std::get<0>(pos), std::get<1>(pos)});
         }, "name"_a, "pos"_a)
+        .def("item_mouse_press", [](Context &c) -> std::optional<Point> {
+            StPoint p;
+            if (st_item_mouse_press(c.active(), &p)) return Point{p.x, p.y};
+            return std::nullopt;
+        })
         .def("item_right_click", [](Context &c) -> std::optional<Point> {
             StPoint p;
             if (st_item_right_click(c.active(), &p)) return Point{p.x, p.y};

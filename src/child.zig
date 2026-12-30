@@ -9,6 +9,8 @@ pub const Options = struct {
     width: i32 = 0,
     height: i32 = 0,
     border: bool = false,
+    /// Give the child surface click and Tab focus. It is the last item
+    /// after beginChild until another item is submitted.
     focusable: bool = false,
     scroll_y: bool = true,
     scroll_x: bool = false,

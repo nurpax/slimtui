@@ -111,6 +111,9 @@ export fn st_end_frame(ctx: *Context, fb: *Framebuffer) ?[*:0]const u8 {
     };
     return null;
 }
+export fn st_had_input(ctx: *const Context) bool {
+    return ctx.hadInput();
+}
 export fn st_has_pending_input(ctx: *const Context) bool {
     return ctx.hasPendingInput();
 }
@@ -333,6 +336,9 @@ fn reportPoint(point: ?tui.Point, out: *Point) bool {
     const p = point orelse return false;
     out.* = .{ .x = p.x, .y = p.y };
     return true;
+}
+export fn st_item_mouse_press(ctx: *const Context, out: *Point) bool {
+    return reportPoint(ctx.itemMousePress(), out);
 }
 export fn st_item_right_click(ctx: *const Context, out: *Point) bool {
     return reportPoint(ctx.itemRightClick(), out);

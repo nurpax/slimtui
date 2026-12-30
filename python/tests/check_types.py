@@ -125,6 +125,8 @@ def check_api(ctx: Context, fb: Framebuffer) -> None:
         with ctx.popup("copy", width=15, height=3) as visible:
             if visible and ctx.menu_item("Copy"):
                 ctx.copy_to_clipboard("path")
+        assert_type(ctx.had_input(), bool)
+        assert_type(ctx.item_mouse_press(), tuple[int, int] | None)
         assert_type(ctx.item_right_click(), tuple[int, int] | None)
         assert_type(ctx.item_context_request(), tuple[int, int] | None)
         with ctx.popup_context_item(width=15, height=3) as visible:

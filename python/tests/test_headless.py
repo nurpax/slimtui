@@ -394,6 +394,19 @@ def test_signed_rectangle_slices():
     assert (rect.x, rect.y, rect.width, rect.height) == (10, 20, 80, 24)
 
 
+def test_child_press_and_frame_input():
+    ctx, fb = Context(), Framebuffer(20, 4)
+    frames = []
+
+    def draw(ui):
+        with ui.child("preview", focusable=True) as visible:
+            assert visible
+            frames.append((ui.had_input(), ui.item_mouse_press()))
+
+    ctx.replay(fb, draw, [Event.mouse_down(4, 2), Event.mouse_up(4, 2)])
+    assert frames == [(False, None), (True, (4, 2)), (True, None), (False, None)]
+
+
 def test_replay_drains_then_draws_once_including_unhandled_input():
     ctx, fb = Context(), Framebuffer(20, 2)
     count = 0
