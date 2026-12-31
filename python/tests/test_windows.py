@@ -87,6 +87,42 @@ def test_wheel_passes_from_inner_to_outer_at_edge():
     assert fb.row_text(0).startswith("A")
 
 
+def test_viewport_wheel_area_and_one_shot_jump_to_end():
+    ctx, fb, state = Context(), Framebuffer(16, 5), Viewport()
+    body = Rect(0, 1, 16, 4)
+
+    def draw(ui, jump=False, count=10):
+        rows = ui.viewport(body, state, count, wheel_area=ui.content_rect(), to_end=jump)
+        assert (rows.area.x, rows.area.y, rows.area.width, rows.area.height) == (0, 1, 16, 4)
+        for y, row in enumerate(rows):
+            ui.line(rows.area, y, str(row))
+
+    ctx.replay(fb, draw, [Event.wheel(4, 0, 2)])
+    assert state.top == 2 and fb.row_text(1).startswith("2")
+    ctx.replay(fb, lambda ui: draw(ui, jump=True))
+    assert state.top == 6 and state.at_end
+    ctx.replay(fb, lambda ui: draw(ui, count=12))
+    assert state.top == 6 and not state.at_end
+
+
+def test_scroll_wheel_passes_steps_at_edges_to_parent():
+    ctx, fb = Context(), Framebuffer(20, 6)
+    top = 0
+    remaining = []
+
+    def draw(ui):
+        nonlocal top
+        top = ui.scroll_wheel(Rect(0, 1, 20, 3), top, 2)
+        if lines := ui.wheel(ui.content_rect()):
+            remaining.append(lines)
+        assert ui.wheel(ui.content_rect()) == 0
+
+    ctx.replay(fb, draw, [Event.wheel(2, 1, 3), Event.wheel(2, 1, 1)])
+    assert top == 2 and remaining == [1]
+    ctx.replay(fb, draw, [Event.wheel(2, 0, -1), Event.wheel(2, 1, -2), Event.wheel(2, 1, -3)])
+    assert top == 0 and remaining == [1, -1, -3]
+
+
 def test_explicit_viewport_has_one_draggable_scrollbar():
     ctx, fb, state = Context(), Framebuffer(16, 5), Viewport()
 

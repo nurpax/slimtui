@@ -94,6 +94,9 @@ Their full strings contribute to different IDs. An explicit ID makes the label
 literal. For repeated controls, scope IDs with a stable string or integer such
 as a file path. A row index changes meaning when the list is sorted.
 
+Use `tui.input_text(label, value, id="query")` in Python to keep focus and
+caret position when the label changes. Zig accepts `.id` in `inputTextEx`.
+
 The first registration of an ID wins. Inspect `idConflicts()` after the frame
 and before the next `beginFrame`. Duplicate IDs are recoverable so a live host
 can keep running while the application is being edited.
@@ -107,9 +110,9 @@ saw, and it lets a control return its interaction before later controls run.
   text field can submit it even if an earlier button also binds Enter.
 - For other keys, the focused item's `item.shortcut` has priority, followed
   by the innermost child containing focus, its ancestors and the layer root.
-  `ctx.shortcut` and button shortcuts belong to the child where they are
-  submitted. A child can contain focus through a descendant even if the child
-  itself is not focusable. Within one scope the first match wins.
+  `ctx.shortcut`, button shortcuts and checkbox shortcuts belong to the child
+  where they are submitted. A child can contain focus through a descendant
+  even if the child itself is not focusable. Within one scope the first match wins.
 - Local shortcuts stay in the active popup layer. Move a binding to the
   root for an application fallback that stops working while a popup is open.
 - To keep Ctrl+Q working even when the preview is open, the browser checks
@@ -165,6 +168,17 @@ Only end a scope that opened successfully. Put `defer ctx.endChild();` inside
 the successful `if` branch. A child shares its parent's drawing layer.
 Use `isWindowFocused()` to draw a focus indicator for the whole pane. See [windows](../examples/windows.zig) for pane composition and the
 [demo](../examples/demo.zig) for controls built from interaction and drawing.
+
+## Scrolling
+
+Pass `wheel_area` to `viewport` to include a header in the scroll target
+while drawing rows only in the body. Set `to_end` for one draw to jump to
+the bottom. Set `follow` to keep following new rows while at the bottom.
+
+For a custom scrollable region, call `scrollWheel(area, top, max_top)`
+(Python `scroll_wheel`) before handling the enclosing region. It returns
+the new top row and leaves the event for the parent at a scroll limit.
+Use `wheel(area)` to consume the signed line count directly.
 
 ## Drawing and clipping
 

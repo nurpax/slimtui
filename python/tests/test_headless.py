@@ -117,6 +117,53 @@ def test_explicit_control_ids_follow_focus_and_keep_literal_labels():
             assert ctx.get_item_id() != button
 
 
+@pytest.mark.parametrize("key", ["query", 0])
+@pytest.mark.parametrize("use_area", [True, False])
+def test_input_id_keeps_caret_when_label_changes(key, use_area):
+    ctx, fb = Context(), Framebuffer(32, 2)
+    value = "abc"
+
+    def draw(label):
+        nonlocal value
+        area = ctx.content_rect() if use_area else None
+        value = ctx.input_text(label, value, id=key, area=area, select_all_on_focus=False).value
+        assert ctx.get_item_id() == ctx.get_id(key)
+
+    with ctx.frame(fb):
+        draw("Find")
+    with ctx.frame(fb, [Key.left]):
+        draw("Find")
+    with ctx.frame(fb, [Event.text("x")]):
+        draw("Search##literal")
+    assert value == "abxc"
+    assert fb.row_text(0).startswith("Search##literal abxc")
+
+
+@pytest.mark.parametrize("styled", [True, False])
+def test_checkbox_shortcut_toggles_once_and_respects_disabled(styled):
+    from slimtui import Span
+
+    ctx, fb = Context(), Framebuffer(24, 3)
+    key = Key.ctrl("h")
+    label = Span("Hidden", bold=True) if styled else "Hidden"
+    changes = []
+    value = False
+
+    def draw(ui):
+        nonlocal value
+        ui.button("Other")
+        with ui.disabled():
+            assert not ui.checkbox("Disabled", False, shortcut=key).changed
+        result = ui.checkbox(label, value, id="hidden", shortcut=key)
+        if result.changed:
+            changes.append(result.value)
+        value = result.value
+        assert not ui.shortcut(key)
+
+    ctx.replay(fb, draw, [key, key])
+    assert changes == [True, False]
+
+
 def test_control_id_limits_and_shared_namespace():
     ctx, fb = Context(), Framebuffer(16, 3)
     with ctx.frame(fb):

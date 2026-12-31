@@ -143,7 +143,9 @@ def check_api(ctx: Context, fb: Framebuffer) -> None:
         scroll = Viewport()
         scroll.discard(1)
         assert_type(scroll.at_end, bool)
-        visible_rows = ctx.viewport(preview, scroll, 20, keyboard=True)
+        assert_type(ctx.wheel(preview), int)
+        assert_type(ctx.scroll_wheel(preview, scroll.top, scroll.max_top), int)
+        visible_rows = ctx.viewport(preview, scroll, 20, keyboard=True, wheel_area=preview, to_end=True)
         assert_type(visible_rows, VisibleRows)
         assert_type(visible_rows.area, Rect)
         assert_type(next(iter(visible_rows)), int)
@@ -151,8 +153,8 @@ def check_api(ctx: Context, fb: Framebuffer) -> None:
             assert_type(ctx.button("OK", id="confirm", shortcut=Key.enter), bool)
             assert_type(ctx.get_item_id(), int | None)
         assert_type(ctx.global_shortcut(Key.ctrl("q")), bool)
-        assert_type(ctx.checkbox("Flag", False, id=42), CheckboxResult)
-        result = ctx.input_text("Name", "", select_all_on_focus=False, select_all=True)
+        assert_type(ctx.checkbox("Flag", False, id=42, shortcut=Key.ctrl("f")), CheckboxResult)
+        result = ctx.input_text("Name", "", id="name", select_all_on_focus=False, select_all=True)
         assert_type(result, InputTextResult)
         assert_type(result.value, str)
         assert_type(result.submitted, bool)
@@ -178,6 +180,8 @@ def check_invalid_calls(ctx: Context) -> None:
     ctx.text(["hello"])  # type: ignore[arg-type]
     Span("hello", fg=(0, 0))  # type: ignore[arg-type]
     ctx.button("Save", id=1.5)  # type: ignore[arg-type]
+    ctx.checkbox("Flag", False, shortcut=Key.tab)  # type: ignore[arg-type]
+    ctx.input_text("Name", "", id=[])  # type: ignore[arg-type]
     ctx.checkbox("Flag", False, id=[])  # type: ignore[arg-type]
     ctx.button("Save", shortcut="ctrl+s")  # type: ignore[arg-type]
 

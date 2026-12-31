@@ -302,10 +302,15 @@ class Context(_native.Context):
 
     def viewport(
         self, area: Rect, state: Viewport, count: int, *, keyboard: bool = False, follow: bool = False,
-        scrollbar: Literal["auto", "always", "never"] = "never",
+        scrollbar: Literal["auto", "always", "never"] = "never", wheel_area: Rect | None = None,
+        to_end: bool = False,
     ) -> VisibleRows:
-        """Update the scroll position and return the visible rows and their drawing area."""
-        return VisibleRows(*self._viewport(area, state, count, keyboard, follow, scrollbar))
+        """Return visible rows and their drawing area. Wheel input defaults to area.
+
+        Set wheel_area to accept scrolling over a different rectangle. Set to_end
+        to jump to the bottom on this draw. Use follow to stay there as rows arrive.
+        """
+        return VisibleRows(*self._viewport(area, state, count, keyboard, follow, scrollbar, wheel_area, to_end))
 
     @contextmanager
     def list_selection(
@@ -338,27 +343,31 @@ class Context(_native.Context):
         return ListResult(index, submitted, top, ContextRequest(*request) if request else None)
 
     def input_text(
-        self, label: str, value: str, *, width: int | None = None,
+        self, label: str, value: str, *, id: str | int | None = None, width: int | None = None,
         max_bytes: int | None = None, area: Rect | None = None,
         select_all_on_focus: bool = True, select_all: bool = False,
     ) -> InputTextResult:
         """Fill the first row of area, or use width editing cells at the cursor (default 16).
 
+        Set id to keep identity when the label changes and display the entire label literally.
         Keyboard navigation and explicit focus changes select all by default.
         Click to place the caret. Set select_all for one draw to reselect the value.
         """
         if area is not None and width is not None:
             raise ValueError("specify either area or width")
         return InputTextResult(*self._input_text(
-            label, value, 16 if width is None else width, max_bytes, area, select_all_on_focus, select_all
+            label, value, 16 if width is None else width, max_bytes, area, select_all_on_focus, select_all, id
         ))
 
     def input_text_multiline(self, name: str, value: str, area: Rect) -> InputTextResult:
         """Enter submits. Shift+Enter, Alt+Enter or Ctrl+J inserts a newline. Reserve one column for the caret."""
         return InputTextResult(*self._input_text_multiline(name, value, area))
 
-    def checkbox(self, label: TextLike, value: bool, *, id: str | int | None = None) -> CheckboxResult:
-        return CheckboxResult(*self._checkbox(label, value, id))
+    def checkbox(
+        self, label: TextLike, value: bool, *, id: str | int | None = None, shortcut: Shortcut | None = None,
+    ) -> CheckboxResult:
+        """Toggle by click, keyboard activation or a shortcut in the current scope."""
+        return CheckboxResult(*self._checkbox(label, value, id, shortcut))
 
     @contextmanager
     def frame(

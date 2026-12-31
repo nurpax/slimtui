@@ -82,14 +82,14 @@ struct Shortcut : Event {
 using ControlId = std::optional<std::variant<nb::str, uint64_t>>;
 
 // Both ID pointers borrow from the binding argument for the duration of the call.
-StControlOptions control_options(const ControlId &id, const Shortcut *shortcut = nullptr) {
-    StControlOptions opts{};
-    if (id) {
-        if (auto key = std::get_if<nb::str>(&*id)) opts.str_id = utf8(*key);
-        else opts.int_id = &std::get<uint64_t>(*id);
-    }
-    if (shortcut) opts.shortcut = shortcut->key;
-    return opts;
+StControlId control_id(const ControlId &id) {
+    if (!id) return {};
+    if (auto key = std::get_if<nb::str>(&*id)) return {utf8(*key), nullptr};
+    return {nullptr, &std::get<uint64_t>(*id)};
+}
+
+StControlOptions control_options(const ControlId &id, const Shortcut *shortcut) {
+    return {control_id(id), shortcut ? shortcut->key : 0};
 }
 
 StKey modifiers(bool shift, bool alt, bool ctrl, bool super, bool hyper, bool meta) {
@@ -895,10 +895,20 @@ NB_MODULE(_native, m) {
         .def("move_divider", [](Context &c, nb::str axis, int32_t delta) {
             st_move_divider(c.active(), split_axis(axis), delta);
         }, "axis"_a, "delta"_a)
-        .def("_viewport", [](Context &c, StRect area, StViewport &state, size_t count, bool keyboard, bool follow, nb::str mode) {
-            auto r = st_viewport_ex(c.active(), area, &state, count, keyboard, follow, scrollbar(mode));
+        .def("wheel", [](Context &c, StRect area) {
+            return st_wheel(c.active(), area);
+        }, "area"_a, "Consume a wheel step inside area. Positive lines scroll down. Return zero otherwise.")
+        .def("scroll_wheel", [](Context &c, StRect area, size_t top, size_t max_top) {
+            return st_scroll_wheel(c.active(), area, top, max_top);
+        }, "area"_a, "top"_a, "max_top"_a,
+           "Return the new top row. Leave the wheel step for a parent if the row did not change.")
+        .def("_viewport", [](Context &c, StRect area, StViewport &state, size_t count, bool keyboard,
+                             bool follow, nb::str mode, const StRect *wheel_area, bool to_end) {
+            auto r = st_viewport_ex(c.active(), area, &state, count,
+                                    {wheel_area, scrollbar(mode), keyboard, follow, to_end});
             return std::tuple{r.start, r.end, r.area};
-        }, "area"_a, "state"_a, "count"_a, "keyboard"_a, "follow"_a, "scrollbar"_a)
+        }, "area"_a, "state"_a, "count"_a, "keyboard"_a, "follow"_a, "scrollbar"_a,
+           "wheel_area"_a.none(), "to_end"_a)
         .def("_list", &Context::list, "name"_a, "area"_a, "rows"_a, "selected"_a,
              "header"_a, "empty"_a, "reveal"_a, "navigate_from"_a)
         .def("text", [](Context &c, const TextLike &text) {
@@ -950,20 +960,20 @@ NB_MODULE(_native, m) {
         }, "name"_a, "value"_a, "area"_a)
         .def("_input_text", [](Context &c, nb::str label, nb::str value, int32_t width,
                                std::optional<size_t> limit, const StRect *area,
-                               bool select_all_on_focus, bool select_all) {
-            const auto *max = limit ? &*limit : nullptr;
-            const auto result = area ? st_input_text_in(c.active(), utf8(label), utf8(value), *area, max, select_all_on_focus, select_all)
-                                     : st_input_text_ex(c.active(), utf8(label), utf8(value), width, max, select_all_on_focus, select_all);
+                               bool select_all_on_focus, bool select_all, const ControlId &id) {
+            StInputOptions opts{control_id(id), area, limit ? &*limit : nullptr, width,
+                                select_all_on_focus, select_all};
+            auto result = st_input_text_ex(c.active(), utf8(label), utf8(value), opts);
             return std::tuple{nb::str(result.value, result.value_len), result.changed, result.submitted};
         }, "label"_a, "value"_a, "width"_a, "max_bytes"_a, "area"_a.none(),
-           "select_all_on_focus"_a, "select_all"_a)
-        .def("_checkbox", [](Context &c, const TextLike &text, bool value, const ControlId &id) {
+           "select_all_on_focus"_a, "select_all"_a, "id"_a.none())
+        .def("_checkbox", [](Context &c, const TextLike &text, bool value, const ControlId &id, const Shortcut *shortcut) {
             Label label(text);
-            auto opts = control_options(id);
+            auto opts = control_options(id, shortcut);
             bool changed = label.styled ? st_styled_checkbox(c.active(), label.styled.get(), &value, opts)
                                         : st_checkbox_ex(c.active(), label.bytes(), &value, opts);
             return std::tuple{changed, value};
-        }, "label"_a, "value"_a, "id"_a.none())
+        }, "label"_a, "value"_a, "id"_a.none(), "shortcut"_a.none())
         .def("push_id", [](Context &c, nb::str key) { st_push_id_str(c.active(), utf8(key)); }, "key"_a)
         .def("push_id", [](Context &c, uint64_t key) { st_push_id_int(c.active(), key); }, "key"_a)
         .def("pop_id", [](Context &c) { st_pop_id(c.active()); })

@@ -1410,6 +1410,7 @@ fn contentShift(previous: usize, current: usize) i32 {
     return before - after;
 }
 
+/// Internal only.
 pub fn revealAxis(offset: usize, maximum: usize, start: i32, span: usize, item: i32, size: usize) usize {
     const delta = item -| start;
     if (delta < 0) return @min(maximum, offset -| @abs(delta));
@@ -1618,6 +1619,7 @@ pub fn focusNextItem(self: *Context, when: Cond) void {
     if (self.active()) self.focus_next = when;
 }
 
+/// Internal only.
 pub fn claimId(self: *Context, id: Id, bounds: grid.Rect) bool {
     std.debug.assert(self.in_frame);
     const arena = self.scratch.allocator();

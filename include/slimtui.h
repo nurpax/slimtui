@@ -82,15 +82,13 @@ bool st_conflict(const StContext *, size_t index, StConflict *out);
 /* Call between begin and end. All strings are borrowed for one call. */
 void st_text(StContext *, const char *text);
 void st_same_line(StContext *);
-bool st_button(StContext *, const char *label);
-bool st_checkbox(StContext *, const char *label, bool *value);
 /* Set at most one ID. An explicit ID makes the entire label literal.
    Zero-initialize for label-derived identity and no shortcut. */
 typedef struct {
     const char *str_id;
     const uint64_t *int_id;
-    StKey shortcut;
-} StControlOptions;
+} StControlId;
+typedef struct { StControlId id; StKey shortcut; } StControlOptions;
 bool st_button_ex(StContext *, const char *label, StControlOptions options);
 bool st_checkbox_ex(StContext *, const char *label, bool *value, StControlOptions options);
 /* Named shortcuts accept key events except Tab and Shift+Tab. */
@@ -107,16 +105,16 @@ StInputTextResult st_input_text_multiline(StContext *, const char *name, const c
 typedef struct { const char *data; size_t len; } StLine;
 /* Borrowed rows, valid until the next frame. */
 const StLine *st_wrap_text(StContext *, const char *text, int32_t width, size_t *count);
-StInputTextResult st_input_text(StContext *, const char *label, const char *value);
 /* Keyboard and explicit focus changes select all by default. Pass false for
    select_all_on_focus to opt out. select_all requests selection on this draw. */
-StInputTextResult st_input_text_ex(StContext *, const char *label, const char *value,
-                                     int32_t width, const size_t *max_bytes,
-                                     bool select_all_on_focus, bool select_all);
-/* The first row includes the label and editable cells. */
-StInputTextResult st_input_text_in(StContext *, const char *label, const char *value,
-                                     StRect area, const size_t *max_bytes,
-                                     bool select_all_on_focus, bool select_all);
+typedef struct {
+    StControlId id;
+    const StRect *area;
+    const size_t *max_bytes;
+    int32_t width;
+    bool select_all_on_focus, select_all;
+} StInputOptions;
+StInputTextResult st_input_text_ex(StContext *, const char *label, const char *value, StInputOptions);
 
 typedef struct { StRect first, second; } StSplit;
 typedef struct { size_t top, max_top; } StViewport;
@@ -211,7 +209,6 @@ typedef struct {
 } StStyle;
 /* Styles are copied by value. Changes affect subsequently submitted widgets. */
 void st_default_style(StStyle *);
-void st_get_style(const StContext *, StStyle *);
 void st_set_style(StContext *, const StStyle *);
 
 StDrawList *st_draw_list(StContext *);
@@ -332,12 +329,8 @@ void st_set_cursor_screen_pos(StContext *, int32_t x, int32_t y);
 uint64_t st_get_id_str(const StContext *, const char *key);
 uint64_t st_get_id_int(const StContext *, uint64_t key);
 typedef enum { ST_ALWAYS, ST_ONCE, ST_APPEARING } StCond;
-void st_focus_next_item(StContext *);
 void st_focus_next_item_when(StContext *, StCond);
 bool st_focus_region(StContext *, const char *name, StRect);
-void st_line(StContext *, StRect, size_t row, const char *text, StCellStyle, bool right);
-StSplit st_split(StContext *, const char *name, int32_t height, int32_t initial_cells,
-                   int32_t min_first, int32_t min_second);
 typedef enum { ST_AXIS_X, ST_AXIS_Y } StAxis;
 typedef enum { ST_EQUAL, ST_KEEP_FIRST, ST_KEEP_SECOND } StSplitResize;
 /* NULL area reserves space in flow. NULL initial_cells centers the divider. */
@@ -346,8 +339,14 @@ StSplit st_split_ex(StContext *, const char *name, StAxis, const StRect *area,
                       int32_t min_second, StSplitResize);
 void st_move_divider(StContext *, StAxis, int32_t delta);
 void st_viewport_discard(StViewport *, size_t count);
-StRange st_viewport_ex(StContext *, StRect, StViewport *, size_t count, bool keyboard, bool follow, StScrollbar scrollbar);
-StRange st_viewport(StContext *, StRect, StViewport *, size_t count, bool keyboard);
+int32_t st_wheel(StContext *, StRect area);
+size_t st_scroll_wheel(StContext *, StRect area, size_t top, size_t max_top);
+typedef struct {
+    const StRect *wheel_area;
+    StScrollbar scrollbar;
+    bool keyboard, follow, to_end;
+} StViewportOptions;
+StRange st_viewport_ex(StContext *, StRect, StViewport *, size_t count, StViewportOptions);
 StListResult st_list(StContext *, const char *name, StRect, const StListRow *, size_t count,
                        const size_t *selected, StListOptions);
 

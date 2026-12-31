@@ -181,21 +181,25 @@ export fn st_text(ctx: *Context, text: [*:0]const u8) void {
 export fn st_same_line(ctx: *Context) void {
     ctx.sameLine();
 }
-export fn st_button(ctx: *Context, label: [*:0]const u8) bool {
-    return ctx.button(std.mem.span(label));
-}
-export fn st_checkbox(ctx: *Context, label: [*:0]const u8, value: *bool) bool {
-    return ctx.checkbox(std.mem.span(label), value);
-}
 
-const ControlOptions = extern struct {
+const ControlId = extern struct {
     str_id: ?[*:0]const u8,
     int_id: ?*const u64,
+
+    fn decode(self: *const ControlId) ?tui.IdKey {
+        if (self.str_id) |key| return .{ .str = std.mem.span(key) };
+        if (self.int_id) |key| return .{ .int = key.* };
+        return null;
+    }
+};
+
+const ControlOptions = extern struct {
+    id: ControlId,
     shortcut: u32,
 
     fn decode(opts: ControlOptions) Context.Options {
         return .{
-            .id = if (opts.str_id) |key| .{ .str = std.mem.span(key) } else if (opts.int_id) |key| .{ .int = key.* } else null,
+            .id = opts.id.decode(),
             .shortcut = if (opts.shortcut == 0) null else tui.Key.decode(opts.shortcut),
         };
     }
@@ -236,17 +240,23 @@ const InputTextResult = extern struct {
     changed: bool,
     submitted: bool,
 };
-export fn st_input_text(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8) InputTextResult {
-    return st_input_text_ex(ctx, label, value, 16, null, true, false);
-}
-export fn st_input_text_ex(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8, width: i32, max: ?*const usize, select_all_on_focus: bool, select_all: bool) InputTextResult {
-    return inputText(ctx, label, value, .{ .width = width, .max_bytes = if (max) |m| m.* else null, .select_all_on_focus = select_all_on_focus, .select_all = select_all });
-}
-export fn st_input_text_in(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8, area: Rect, max: ?*const usize, select_all_on_focus: bool, select_all: bool) InputTextResult {
-    return inputText(ctx, label, value, .{ .area = area.rect(), .max_bytes = if (max) |m| m.* else null, .select_all_on_focus = select_all_on_focus, .select_all = select_all });
-}
-fn inputText(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8, options: Context.InputOptions) InputTextResult {
-    const result = ctx.inputTextEx(std.mem.span(label), std.mem.span(value), options);
+const InputOptions = extern struct {
+    id: ControlId,
+    area: ?*const Rect,
+    max_bytes: ?*const usize,
+    width: i32,
+    select_all_on_focus: bool,
+    select_all: bool,
+};
+export fn st_input_text_ex(ctx: *Context, label: [*:0]const u8, value: [*:0]const u8, opts: InputOptions) InputTextResult {
+    const result = ctx.inputTextEx(std.mem.span(label), std.mem.span(value), .{
+        .id = opts.id.decode(),
+        .area = if (opts.area) |area| area.rect() else null,
+        .max_bytes = if (opts.max_bytes) |max| max.* else null,
+        .width = opts.width,
+        .select_all_on_focus = opts.select_all_on_focus,
+        .select_all = opts.select_all,
+    });
     return .{ .value = if (result.value.len == 0) "" else result.value.ptr, .value_len = result.value.len, .changed = result.changed, .submitted = result.submitted };
 }
 
@@ -411,9 +421,6 @@ export fn st_get_id_str(ctx: *const Context, key: [*:0]const u8) u64 {
 }
 export fn st_get_id_int(ctx: *const Context, key: u64) u64 {
     return ctx.getId(.{ .int = key });
-}
-export fn st_focus_next_item(ctx: *Context) void {
-    ctx.focusNextItem(.always);
 }
 export fn st_focus_next_item_when(ctx: *Context, condition: enum(c_int) { always, once, appearing, _ }) void {
     ctx.focusNextItem(switch (condition) {
@@ -753,10 +760,6 @@ export fn st_default_style(out: *Style) void {
     encodeStyle(&.{}, out);
 }
 
-export fn st_get_style(ctx: *const Context, out: *Style) void {
-    encodeStyle(&ctx.style, out);
-}
-
 export fn st_set_style(ctx: *Context, theme: *const Style) void {
     inline for (@typeInfo(tui.Style).@"struct".field_names) |name| {
         if (@TypeOf(@field(ctx.style, name)) == tui.CellStyle)
@@ -838,13 +841,7 @@ export fn st_draw_hline(list: *tui.DrawList, x: i32, y: i32, length: i32, box: B
 export fn st_draw_vline(list: *tui.DrawList, x: i32, y: i32, length: i32, box: Box, style: CellStyle) void {
     list.vline(x, y, length, box.decode(), style.decode());
 }
-export fn st_line(ctx: *Context, area: Rect, row: usize, bytes: [*:0]const u8, style: CellStyle, right: bool) void {
-    st_draw_line(ctx.drawList(), area, row, bytes, style, right);
-}
 const Split = extern struct { first: Rect, second: Rect };
-export fn st_split(ctx: *Context, name: [*:0]const u8, height: i32, initial: i32, first: i32, second: i32) Split {
-    return st_split_ex(ctx, name, .x, null, height, &initial, first, second, .keep_first);
-}
 const Axis = enum(c_int) { x, y, _ };
 export fn st_split_ex(ctx: *Context, name: [*:0]const u8, axis: Axis, area: ?*const Rect, height: i32, initial: ?*const i32, first: i32, second: i32, resize: enum(c_int) { equal, keep_first, keep_second, _ }) Split {
     const s = ctx.split(std.mem.span(name), .{
@@ -877,12 +874,28 @@ export fn st_viewport_discard(state: *Viewport, count: usize) void {
     state.top = scroll.top;
     state.max_top = scroll.max_top;
 }
-export fn st_viewport(ctx: *Context, area: Rect, state: *Viewport, count: usize, keyboard: bool) Range {
-    return st_viewport_ex(ctx, area, state, count, keyboard, false, .never);
+export fn st_wheel(ctx: *Context, area: Rect) i32 {
+    return ctx.wheel(area.rect());
 }
-export fn st_viewport_ex(ctx: *Context, area: Rect, state: *Viewport, count: usize, keyboard: bool, follow: bool, scrollbar: Bar) Range {
+export fn st_scroll_wheel(ctx: *Context, area: Rect, top: usize, max_top: usize) usize {
+    return ctx.scrollWheel(area.rect(), top, max_top);
+}
+const ViewportOptions = extern struct {
+    wheel_area: ?*const Rect,
+    scrollbar: Bar,
+    keyboard: bool,
+    follow: bool,
+    to_end: bool,
+};
+export fn st_viewport_ex(ctx: *Context, area: Rect, state: *Viewport, count: usize, opts: ViewportOptions) Range {
     var scroll: tui.Viewport = .{ .top = state.top, .max_top = state.max_top };
-    const visible = ctx.viewport(area.rect(), &scroll, count, .{ .keyboard = keyboard, .follow = follow, .scrollbar = scrollbar.mode() });
+    const visible = ctx.viewport(area.rect(), &scroll, count, .{
+        .wheel_area = if (opts.wheel_area) |r| r.rect() else null,
+        .scrollbar = opts.scrollbar.mode(),
+        .keyboard = opts.keyboard,
+        .follow = opts.follow,
+        .to_end = opts.to_end,
+    });
     state.* = .{ .top = scroll.top, .max_top = scroll.max_top };
     return .{ .start = visible.start, .end = visible.end, .area = .from(visible.area) };
 }
