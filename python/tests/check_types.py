@@ -37,6 +37,7 @@ from slimtui import (
 
 def check_api(ctx: Context, fb: Framebuffer) -> None:
     theme = Style()
+    theme.input_selection = CellStyle(fg=15, bg=25)
     theme.text.fg = (1, 2, 3)
     theme.button_focused = CellStyle(fg=4, bg=5)
     theme.window_box = BoxStyle.rounded

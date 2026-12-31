@@ -198,6 +198,7 @@ typedef struct {
     StCellStyle input;
     StCellStyle input_focused;
     StCellStyle input_caret;
+    StCellStyle input_selection;
     StCellStyle input_disabled;
     StCellStyle text;
     StBoxStyle window_box, divider_box;

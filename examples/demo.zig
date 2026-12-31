@@ -734,6 +734,26 @@ test "volume menu handles secondary clicks, keyboard activation and dismissal" {
     try t.expectEqual(volume, ctx.focusedId());
 }
 
+test "each theme distinguishes a selected character from the caret on that character" {
+    var ctx: tui.Context = .init(t.allocator);
+    defer ctx.deinit();
+    var fb: tui.Framebuffer = try .init(t.allocator, 80, 15);
+    defer fb.deinit();
+    var demo: Demo = .{};
+    try frame(&demo, &ctx, &fb, 0, &.{.press(.char('7'))});
+    for (0..3) |_| {
+        try frame(&demo, &ctx, &fb, 0, &.{.press(.home)});
+        const caret = fb.cell(29, 2).?.style.bg;
+        try t.expectEqual(ctx.style.input_caret.bg.?, caret);
+        try frame(&demo, &ctx, &fb, 0, &.{.press(.shift(.right))});
+        const selection = fb.cell(29, 2).?.style.bg;
+        try t.expectEqual(ctx.style.input_selection.bg.?, selection);
+        try t.expect(!std.meta.eql(caret, selection));
+        try frame(&demo, &ctx, &fb, 0, &.{.press(.f2)});
+        try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(29, 2).?.style.bg);
+    }
+}
+
 test "input styles compare the same text without leaking local overrides" {
     var ctx: tui.Context = .init(t.allocator);
     defer ctx.deinit();
@@ -745,14 +765,14 @@ test "input styles compare the same text without leaking local overrides" {
     try t.expectEqual(Page.inputs, demo.page);
     try t.expectEqual(original, ctx.style.input);
     try t.expectEqualStrings("R", fb.cell(29, 2).?.char.grapheme);
-    try t.expectEqual(117, fb.cell(29, 2).?.style.bg.index);
+    try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(29, 2).?.style.bg);
     try t.expectEqual(238, fb.cell(43, 2).?.style.bg.index);
     try t.expectEqual(235, fb.cell(31, 4).?.style.bg.index);
     try frame(&demo, &ctx, &fb, 0, &.{ .press(.tab), .press(.char('q')), .press(.char('1')) });
     try t.expectEqualStrings("q1", demo.inputs.values[1].slice());
     try t.expectEqual(ctx.style.window_border.fg, fb.cell(29, 4).?.style.fg);
     try frame(&demo, &ctx, &fb, 0, &.{.press(.tab)});
-    try t.expectEqual(ctx.style.input_caret.bg.?, fb.cell(31, 6).?.style.bg);
+    try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(31, 6).?.style.bg);
     try t.expect(fb.cell(45, 6).?.style.bg == .default);
     try frame(&demo, &ctx, &fb, 0, &.{.press(.tab)});
     try t.expectEqual(ctx.style.window_border.fg, fb.cell(29, 8).?.style.fg);

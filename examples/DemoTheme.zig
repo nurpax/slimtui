@@ -85,6 +85,7 @@ fn fromPalette(p: Palette, box: tui.BoxStyle) Theme {
             .input = bar,
             .input_focused = .{ .fg = p.highlight, .bg = p.surface, .bold = true },
             .input_caret = pressed,
+            .input_selection = selected,
             .input_disabled = muted,
             .list_header = bar,
             .list_focused = selected,

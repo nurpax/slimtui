@@ -100,6 +100,8 @@ pub const Style = struct {
     input: grid.CellStyle = .{ .fg = .{ .index = 252 }, .bg = .{ .index = 235 } },
     input_focused: grid.CellStyle = .{ .fg = .{ .index = 255 }, .bg = .{ .index = 238 }, .bold = false },
     input_caret: grid.CellStyle = .{ .fg = .{ .index = 234 }, .bg = .{ .index = 117 } },
+    /// Style for selected text in single-line input fields.
+    input_selection: grid.CellStyle = .{ .fg = .{ .index = 255 }, .bg = .{ .index = 25 } },
     input_disabled: grid.CellStyle = .{ .fg = .{ .index = 252 }, .bg = .{ .index = 235 }, .dim = true },
     text: grid.CellStyle = .{},
 };
@@ -1726,7 +1728,7 @@ pub fn inputTextEx(self: *Context, label: []const u8, value: []const u8, opts: I
                 .clip = self.window.list.clip,
                 .pos = .{ .x = bounds.x +| prefix_width +| view.caret_x, .y = bounds.y },
                 .text = view.caret_text,
-                .style = self.style.input_caret,
+                .style = if (caret.anchor != null) self.style.input_selection else self.style.input_caret,
             };
             // Reserve the caret's draw order so later items can cover it.
             self.window.list.record(.{ .x = bounds.x, .y = bounds.y }, "", style);

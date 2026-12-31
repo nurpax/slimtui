@@ -483,6 +483,7 @@ NB_MODULE(_native, m) {
     bind_entry(style, "input", &StStyle::input);
     bind_entry(style, "input_focused", &StStyle::input_focused);
     bind_entry(style, "input_caret", &StStyle::input_caret);
+    bind_entry(style, "input_selection", &StStyle::input_selection);
     bind_entry(style, "input_disabled", &StStyle::input_disabled);
     bind_entry(style, "text", &StStyle::text);
     nb::class_<Span>(m, "Span")

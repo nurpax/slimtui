@@ -132,3 +132,17 @@ def test_list_row_snapshots_a_live_entry_and_override_expires_before_draw():
         ctx.list("list", Rect(0, 1, 12, 1), [row])
         ctx.draw_list().text(0, 2, "draw", entry)
     assert [fb.cell(2, y).fg for y in range(3)] == [33, 21, 33]
+
+
+def test_selection_and_caret_have_independent_styles():
+    ctx, fb = Context(), Framebuffer(12, 1)
+    ctx.style.input_selection = CellStyle(fg=2, bg=3)
+    ctx.style.input_caret = CellStyle(fg=4, bg=5)
+    with ctx.frame(fb):
+        ctx.input_text("##edit", "abc", select_all=True)
+    for key, colors in [(Key.home, (4, 5)), (Key.shift(Key.right), (2, 3)), (Key.left, (4, 5))]:
+        with ctx.frame(fb, [key]):
+            ctx.input_text("##edit", "abc")
+        cell = fb.cell(0, 0)
+        assert cell.text == "a"
+        assert (cell.fg, cell.bg) == colors

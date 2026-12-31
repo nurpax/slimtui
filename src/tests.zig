@@ -592,8 +592,11 @@ test "Down shortcut wins in either order and default movement resumes immediatel
             try ctx.endFrame(&fb);
             try t.expectEqual(if (i == 2) next else query, ctx.focusedId().?);
             try t.expect(fb.cell(0, 0).?.style.bg == .default);
-            try t.expectEqual(@as(u8, if (i == 2) 235 else if (i == 3) 117 else 238), fb.cell(6, 0).?.style.bg.index);
-            try t.expectEqual(@as(u8, if (i == 2) 235 else if (i == 3) 238 else 117), fb.cell(12, 0).?.style.bg.index);
+            const base = if (i == 2) ctx.style.input else ctx.style.input_focused;
+            const start = if (i == 3) ctx.style.input_selection else base;
+            const end = if (i < 2) ctx.style.input_caret else base;
+            try t.expectEqual(start.bg.?, fb.cell(6, 0).?.style.bg);
+            try t.expectEqual(end.bg.?, fb.cell(12, 0).?.style.bg);
             try t.expectEqual(i == 2, fb.cell(0, 1).?.style.bg != .default);
         }
     }
@@ -2962,8 +2965,8 @@ test "single-line selection survives redraw, rejects oversized paste and edits w
         try ctx.endFrame(&fb);
         try t.expectEqualStrings(step.expected, value.slice());
         if (step.highlighted) {
-            try t.expectEqual(ctx.style.input_caret.bg.?, fb.cell(0, 0).?.style.bg);
-            try t.expectEqual(ctx.style.input_caret.bg.?, fb.cell(2, 0).?.style.bg);
+            try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(0, 0).?.style.bg);
+            try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(2, 0).?.style.bg);
         }
     }
 }
@@ -2995,7 +2998,7 @@ test "single-line keyboard focus selects once and popup restoration preserves th
             try ctx.endFrame(&fb);
             if (i == 1 or i == 2) {
                 try t.expectEqualStrings("old", value.slice());
-                try t.expectEqual(ctx.style.input_caret.bg.?, fb.cell(0, 1).?.style.bg);
+                try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(0, 1).?.style.bg);
             }
         }
         try t.expectEqualStrings("a!b", value.slice());

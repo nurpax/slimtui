@@ -711,6 +711,7 @@ const Style = extern struct {
     input: CellStyle,
     input_focused: CellStyle,
     input_caret: CellStyle,
+    input_selection: CellStyle,
     input_disabled: CellStyle,
     text: CellStyle,
     window_box: Box,
