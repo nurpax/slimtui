@@ -13,6 +13,10 @@ classifiers = [
     "Environment :: Console",
 ]
 
+[project.urls]
+Homepage = "https://github.com/nurpax/slimtui"
+Issues = "https://github.com/nurpax/slimtui/issues"
+
 [tool.scikit-build]
 wheel.py-api = "cp313"
 wheel.packages = ["python/slimtui"]
