@@ -136,9 +136,12 @@ for the same pattern with `item.shortcut(Key.left)`.
 
 ## Layout, windows and custom controls
 
-Geometry uses signed terminal cells in screen coordinates. For requested sizes,
-positive means exact, zero fills the remaining space and negative leaves a
-margin. For example, `.height = -1` leaves room for a footer.
+Geometry uses signed terminal cells. Use `ctx.setCursorScreenPos(x, y)` for
+screen coordinates or `ctx.setCursorPos(x, y)` for offsets from the window's
+outer corner before scrolling. Both cursor getters return a `Point`.
+
+For requested sizes, positive means exact, zero fills the remaining space
+and negative leaves a margin. For example, `.height = -1` leaves room for a footer.
 `rect.takeRows(-1)` instead selects the last row of an existing rectangle.
 
 Choose a primitive according to what the region needs.

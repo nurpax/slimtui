@@ -857,7 +857,7 @@ test "a third control receives Tab and Enter without Files reclaiming focus" {
         while (true) {
             ctx.beginFrame(.{ .size = fb.size(), .events = input });
             try t.expectEqual(.none, app.draw(&ctx, fb.size()));
-            ctx.setCursorScreenPos(.{ .x = 68, .y = 0 });
+            ctx.setCursorScreenPos(68, 0);
             if (ctx.button("Extra")) clicks += 1;
             try ctx.endFrame(&fb);
             if (!ctx.framePending()) break;

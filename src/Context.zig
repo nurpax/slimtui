@@ -1432,9 +1432,10 @@ fn localOrigin(self: *const Context) grid.Point {
     return .{ .x = win.outer.x -| (win.content.x -| self.flowOrigin().x), .y = win.outer.y -| (win.content.y -| self.flowOrigin().y) };
 }
 
-pub fn setCursorPos(self: *Context, pos: grid.Point) void {
+/// Position the next widget relative to the window's outer corner before scrolling.
+pub fn setCursorPos(self: *Context, x: i32, y: i32) void {
     const origin = self.localOrigin();
-    self.setCursorScreenPos(.{ .x = origin.x +| pos.x, .y = origin.y +| pos.y });
+    self.setCursorScreenPos(origin.x +| x, origin.y +| y);
 }
 
 fn flowOrigin(self: *const Context) grid.Point {
@@ -1449,9 +1450,9 @@ fn advance(self: *Context, r: grid.Rect) void {
 }
 
 /// Position the next widget in screen cells. The window clip still applies.
-pub fn setCursorScreenPos(self: *Context, pos: grid.Point) void {
+pub fn setCursorScreenPos(self: *Context, x: i32, y: i32) void {
     std.debug.assert(self.in_frame);
-    self.window.cursor = pos;
+    self.window.cursor = .{ .x = x, .y = y };
 }
 
 pub fn sameLine(self: *Context) void {
@@ -1803,7 +1804,7 @@ pub fn inputTextEx(self: *Context, label: []const u8, value: []const u8, opts: I
     const old_clip = self.window.list.clip;
     defer self.window.list.clip = old_clip;
     if (opts.area) |area| {
-        self.setCursorScreenPos(.{ .x = area.x, .y = area.y });
+        self.setCursorScreenPos(area.x, area.y);
         self.window.list.clip = old_clip.intersect(area.takeRows(1));
     }
     const available = @max(0, (opts.area orelse self.availableRect()).width -| prefix_width);

@@ -1633,7 +1633,9 @@ test "children share tab order, scope IDs, clip drawing and restore the cursor" 
         if (ctx.beginChild("right", .{ .area = panes.second })) {
             defer ctx.endChild();
             try t.expectEqual(grid.Point{ .x = 13, .y = 0 }, ctx.cursorScreenPos());
-            ctx.setCursorPos(.{ .x = 0, .y = 1 });
+            ctx.setCursorPos(0, 1);
+            try t.expectEqual(grid.Point{ .x = 0, .y = 1 }, ctx.cursorPos());
+            try t.expectEqual(grid.Point{ .x = 13, .y = 1 }, ctx.cursorScreenPos());
             _ = ctx.button("OK");
             try t.expectEqual(i == 1, ctx.isWindowFocused());
         }
@@ -1923,7 +1925,7 @@ test "invisible button owns a drag through outside release and preserves relativ
     };
     for (events, 0..) |event, i| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
-        ctx.setCursorScreenPos(.{ .x = 5, .y = 2 });
+        ctx.setCursorScreenPos(5, 2);
         const item = ctx.invisibleButton("drag", .{ .width = 10, .height = 2 });
         try t.expectEqual(4, ctx.cursorScreenPos().y);
         try t.expect(!ctx.button("other"));
@@ -1958,7 +1960,7 @@ test "invisible button hit testing uses the child clip without moving the item o
     for (events, 0..) |event, i| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
         try t.expect(ctx.beginChild("pane", .{ .area = .{ .x = 5, .y = 1, .width = 9, .height = 4 } }));
-        ctx.setCursorScreenPos(.{ .x = 2, .y = 2 });
+        ctx.setCursorScreenPos(2, 2);
         const item = ctx.invisibleButton("part", .{ .width = 10 });
         try t.expectEqual(i == 3, item.held);
         try t.expectEqual(i == 4, item.clicked);
@@ -2055,7 +2057,7 @@ test "diagnostics use only completed frames and clicks follow clipped input targ
         }
         ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 1) &click else &.{} });
         try t.expect(ctx.stats() == null);
-        ctx.setCursorScreenPos(.{ .x = 8, .y = 0 });
+        ctx.setCursorScreenPos(8, 0);
         try t.expectEqual(i == 2, ctx.button("Save"));
         try ctx.endFrame(&fb);
         const stats = ctx.stats().?;
@@ -2116,7 +2118,7 @@ test "draw clipping cannot hide a child from input or steal wheel routing" {
         const draw = ctx.drawList();
         draw.pushClipRect(area.takeColumns(2));
         try t.expect(ctx.beginChild("pane", .{ .area = area.insetColumns(4, 1) }));
-        ctx.setCursorScreenPos(point);
+        ctx.setCursorScreenPos(point.x, point.y);
         const item = ctx.invisibleButton("here", .{});
         try t.expectEqual(i == 2, item.clicked);
         ctx.pushClipRect(area.takeColumns(2));
@@ -2750,7 +2752,7 @@ test "context menu fits at screen edge and consumes outside clicks" {
     for (events, 0..) |event, i| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
         try t.expect(!ctx.button("Parent"));
-        ctx.setCursorScreenPos(.{ .x = 16, .y = 6 });
+        ctx.setCursorScreenPos(16, 6);
         try t.expect(!ctx.button("Go"));
         const open = ctx.beginPopupContextItem(.{ .width = 11, .height = 3 });
         try t.expectEqual(i == 2 or i == 3 or i >= 6, open);

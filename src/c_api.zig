@@ -401,10 +401,10 @@ export fn st_cursor_screen_pos(ctx: *const Context) Point {
     return .{ .x = pos.x, .y = pos.y };
 }
 export fn st_set_cursor_pos(ctx: *Context, x: i32, y: i32) void {
-    ctx.setCursorPos(.{ .x = x, .y = y });
+    ctx.setCursorPos(x, y);
 }
 export fn st_set_cursor_screen_pos(ctx: *Context, x: i32, y: i32) void {
-    ctx.setCursorScreenPos(.{ .x = x, .y = y });
+    ctx.setCursorScreenPos(x, y);
 }
 export fn st_get_id_str(ctx: *const Context, key: [*:0]const u8) u64 {
     return ctx.getId(.{ .str = std.mem.span(key) });
