@@ -42,6 +42,8 @@ appearance or terminal behavior matters.
 
 ## Zig conventions
 
+- Use `self: *const Type` for read-only methods and `self: *Type` for methods that mutate the instance. Pass `self` by value only when the method specifically needs value semantics.
+
 - In doc comments, use backticks for field names, function names and other
   code identifiers, such as `text` and `deinit`.
 - Use `TitleCase.zig` for files with top-level fields, such as `Context.zig`,
