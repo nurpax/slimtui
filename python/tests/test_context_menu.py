@@ -71,10 +71,11 @@ def test_custom_item_request_and_recovery():
     clicks, requests = [], []
 
     def draw(ui):
-        ui.invisible_button("surface", height=4)
-        if pos := ui.item_right_click():
+        item = ui.invisible_button("surface", height=4)
+        ui.button("Other")
+        if pos := item.right_click():
             clicks.append(pos)
-        if anchor := ui.item_context_request():
+        if anchor := item.context_request():
             requests.append(anchor)
 
     ctx.replay(fb, draw, [Event.right_down(3, 1), Event.right_up(3, 1), Key.shift(Key.f10)])

@@ -35,12 +35,10 @@ fn slider(ctx: *tui.Context, dragging_track: *bool, label: []const u8, value: *u
         if (item.released) dragging_track.* = false;
         value.* = @intCast(scale(x, last, max));
     }
-    if (item.focused) {
-        if (ctx.shortcut(.left)) value.* -|= 1;
-        if (ctx.shortcut(.right)) value.* = @min(max, value.* +| 1);
-        if (ctx.shortcut(.home)) value.* = 0;
-        if (ctx.shortcut(.end)) value.* = max;
-    }
+    if (item.shortcut(.left)) value.* -|= 1;
+    if (item.shortcut(.right)) value.* = @min(max, value.* +| 1);
+    if (item.shortcut(.home)) value.* = 0;
+    if (item.shortcut(.end)) value.* = max;
 
     const draw = ctx.drawList();
     const thumb = scale(value.*, max, last);
@@ -68,10 +66,8 @@ fn segments(ctx: *tui.Context, name: []const u8, labels: []const []const u8, sel
     if (item.activated) {
         selected.* = (selected.* + 1) % labels.len;
     }
-    if (item.focused) {
-        if (ctx.shortcut(.left)) selected.* -|= 1;
-        if (ctx.shortcut(.right)) selected.* = @min(labels.len - 1, selected.* + 1);
-    }
+    if (item.shortcut(.left)) selected.* -|= 1;
+    if (item.shortcut(.right)) selected.* = @min(labels.len - 1, selected.* + 1);
     const draw = ctx.drawList();
     for (labels, 0..) |label, i| {
         const cell = r.subRect(@intCast(i * width), 0, @intCast(width - 1), 1);
@@ -151,12 +147,10 @@ const Picker = struct {
             self.col = @intCast(std.math.clamp(@divFloor(item.mouse_x, width), 0, columns - 1));
             self.row = @intCast(std.math.clamp(item.mouse_y, 0, rows - 1));
         }
-        if (item.focused) {
-            if (ctx.shortcut(.left)) self.col -|= 1;
-            if (ctx.shortcut(.right)) self.col = @min(self.col + 1, columns - 1);
-            if (ctx.shortcut(.up)) self.row -|= 1;
-            if (ctx.shortcut(.down)) self.row = @min(self.row + 1, rows - 1);
-        }
+        if (item.shortcut(.left)) self.col -|= 1;
+        if (item.shortcut(.right)) self.col = @min(self.col + 1, columns - 1);
+        if (item.shortcut(.up)) self.row -|= 1;
+        if (item.shortcut(.down)) self.row = @min(self.row + 1, rows - 1);
 
         const rgb = self.selected();
         _ = ctx.reserve(.{});
@@ -377,7 +371,7 @@ const Demo = struct {
     highlight: bool = true,
 
     fn draw(self: *Demo, ctx: *tui.Context) void {
-        if (ctx.shortcut(.char('q')) or ctx.shortcutEx(.ctrl('q'), .global)) ctx.requestQuit();
+        if (ctx.shortcut(.char('q')) or ctx.globalShortcut(.ctrl('q'))) ctx.requestQuit();
         if (ctx.shortcut(.f2)) self.theme = self.theme.next();
         const rgb = self.picker.selected().*;
         const theme: Theme = .init(self.theme);

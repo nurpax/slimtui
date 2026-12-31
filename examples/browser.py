@@ -244,7 +244,7 @@ class Browser:
         tui.line(right, 0, label, BAR, right=True)
 
     def draw(self, tui: slimtui.Context) -> None:
-        if tui.shortcut(Key.ctrl("q"), scope="global"):
+        if tui.global_shortcut(Key.ctrl("q")):
             tui.request_quit()
         if not tui.is_popup_open("preview-full"):
             self.draw_split(tui)

@@ -138,11 +138,76 @@ def test_shortcut_scope_and_modal_input():
             ctx.input_text("Filter", "")
 
     with ctx.frame(fb, [Key.ctrl("q")]):
-        with pytest.raises(ValueError, match="scope"):
-            ctx.shortcut(Key.ctrl("q"), scope="invalid")
-        assert not ctx.shortcut(Key.ctrl("q"), scope="local")
-        assert ctx.shortcut(Key.ctrl("q"), scope="global")
+        assert not ctx.shortcut(Key.ctrl("q"))
+        assert ctx.global_shortcut(Key.ctrl("q"))
         with ctx.popup_modal("Modal") as visible:
             assert visible
             assert not ctx.shortcut(Key.ctrl("q"))
             ctx.input_text("Filter", "")
+
+
+def test_saved_item_routes_after_other_widgets_and_expires_on_abort():
+    ctx, fb = Context(), Framebuffer(32, 40)
+    with ctx.frame(fb):
+        ctx.invisible_button("slider")
+        saved = ctx.last_item()
+        for i in range(32):
+            ctx.button(str(i))
+        assert not saved.shortcut(Key.left)
+    with pytest.raises(RuntimeError, match="expired"):
+        saved.mouse_press()
+
+    with pytest.raises(ValueError, match="cancel"):
+        with ctx.frame(fb):
+            stale = ctx.invisible_button("slider")
+            raise ValueError("cancel")
+
+    with ctx.frame(fb, [Key.left]):
+        assert not ctx.shortcut(Key.left)
+        slider = ctx.invisible_button("slider")
+        ctx.button("unrelated")
+        with pytest.raises(RuntimeError, match="expired"):
+            stale.shortcut(Key.left)
+        assert slider.shortcut(Key.left)
+        assert not ctx.shortcut(Key.left)
+
+
+def test_child_button_shortcuts_follow_focus_and_leave_global_fallback():
+    ctx, fb = Context(), Framebuffer(24, 6)
+    hits = []
+    key = Key.ctrl("s")
+
+    def draw(ui):
+        if ui.global_shortcut(key):
+            hits.append("global")
+        for name in ("left", "right"):
+            with ui.child(name, height=2):
+                if ui.button("Save", shortcut=key):
+                    hits.append(name)
+        ui.button("outside")
+
+    ctx.replay(fb, draw, [key, Key.tab, key, Key.tab, key])
+    assert hits == ["left", "right", "global"]
+
+
+def test_modal_item_keeps_priority_over_global_and_background_shortcuts():
+    ctx, fb = Context(), Framebuffer(32, 8)
+    key = Key.ctrl("s")
+    hits = []
+
+    def draw(ui):
+        if ui.global_shortcut(key):
+            hits.append("global")
+        if ui.invisible_button("background").shortcut(key):
+            hits.append("background")
+        if ui.shortcut(Key.char("m")):
+            ui.open_popup("Modal")
+        with ui.popup_modal("Modal") as visible:
+            if visible:
+                if ui.invisible_button("inner").shortcut(key):
+                    hits.append("modal")
+                if ui.shortcut(Key.escape):
+                    ui.close_current_popup()
+
+    ctx.replay(fb, draw, [key, Key.char("m"), key, Key.escape, key])
+    assert hits == ["background", "modal", "background"]

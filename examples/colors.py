@@ -62,15 +62,14 @@ class Picker:
             if item.released:
                 self.dragging_track = False
             value = round(255 * x / last)
-        if item.focused:
-            if tui.shortcut(Key.left):
-                value = max(0, value - 1)
-            if tui.shortcut(Key.right):
-                value = min(255, value + 1)
-            if tui.shortcut(Key.home):
-                value = 0
-            if tui.shortcut(Key.end):
-                value = 255
+        if item.shortcut(Key.left):
+            value = max(0, value - 1)
+        if item.shortcut(Key.right):
+            value = min(255, value + 1)
+        if item.shortcut(Key.home):
+            value = 0
+        if item.shortcut(Key.end):
+            value = 255
 
         draw = tui.draw_list()
         accent = CellStyle(fg=color, bold=True)
@@ -83,7 +82,7 @@ class Picker:
         return value
 
     def draw(self, tui: slimtui.Context) -> None:
-        if tui.shortcut(Key.ctrl("q"), scope="global") or tui.shortcut(Key.char("q")):
+        if tui.global_shortcut(Key.ctrl("q")) or tui.shortcut(Key.char("q")):
             tui.request_quit()
         if tui.shortcut(Key.f2):
             self.use_dusk = not self.use_dusk
@@ -107,11 +106,10 @@ class Picker:
         if item.pressed or item.dragged or item.released:
             x = min(item.rect.width - 1, max(0, item.mouse_x))
             self.selected = x // cell_width
-        if item.focused:
-            if tui.shortcut(Key.left):
-                self.selected = max(0, self.selected - 1)
-            if tui.shortcut(Key.right):
-                self.selected = min(count - 1, self.selected + 1)
+        if item.shortcut(Key.left):
+            self.selected = max(0, self.selected - 1)
+        if item.shortcut(Key.right):
+            self.selected = min(count - 1, self.selected + 1)
 
         tui.reserve()
         r, g, b = self.colors[self.selected]

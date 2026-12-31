@@ -95,8 +95,8 @@ bool st_button_ex(StContext *, const char *label, StControlOptions options);
 bool st_checkbox_ex(StContext *, const char *label, bool *value, StControlOptions options);
 /* Named shortcuts accept key events except Tab and Shift+Tab. */
 bool st_shortcut(StContext *, StKey key);
-typedef enum { ST_SHORTCUT_LOCAL, ST_SHORTCUT_GLOBAL } StShortcutScope;
-bool st_shortcut_ex(StContext *, StKey key, StShortcutScope scope);
+/* Claim an unhandled key across child and popup boundaries. */
+bool st_global_shortcut(StContext *, StKey key);
 /* Result bytes are borrowed until the next begin_frame or context destruction. */
 typedef struct {
     const char *value;
@@ -159,7 +159,12 @@ size_t st_styled_text_width(StContext *, const StText *);
 bool st_styled_button(StContext *, const StText *, StControlOptions);
 bool st_styled_checkbox(StContext *, const StText *, bool *value, StControlOptions);
 
+/* Borrowed through the current draw. The context must outlive the handle. */
+typedef struct { StContext *ctx; uint64_t generation; size_t index; } StItem;
+StItem st_last_item(StContext *);
+bool st_item_shortcut(StItem, StKey key);
 typedef struct {
+    StItem item;
     StRect rect;
     bool focused, hovered, pressed, held, dragged, released, clicked, activated;
     int32_t mouse_x, mouse_y;
@@ -291,6 +296,9 @@ typedef struct {
 } StPopupOptions;
 void st_open_popup(StContext *, const char *name);
 void st_open_popup_at(StContext *, const char *name, StPoint anchor);
+bool st_mouse_press_for(StItem, StPoint *out);
+bool st_right_click_for(StItem, StPoint *out);
+bool st_context_request_for(StItem, StPoint *out);
 bool st_item_mouse_press(const StContext *, StPoint *out);
 bool st_item_right_click(const StContext *, StPoint *out);
 bool st_item_context_request(StContext *, StPoint *out);

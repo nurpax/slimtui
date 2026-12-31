@@ -264,13 +264,13 @@ pub fn jump(self: *Document, forward: bool) void {
 
 // The focusable preview child is the hit target for all custom-drawn rows.
 // Without a line cursor, Shift+F10 targets the first visible source line.
-fn lineRequest(ctx: *tui.Context, area: tui.Rect, visible: []const Row, focused: bool) ?tui.ContextRequest {
-    if (ctx.itemRightClick()) |p| {
+fn lineRequest(item: tui.Item, area: tui.Rect, visible: []const Row) ?tui.ContextRequest {
+    if (item.rightClick()) |p| {
         if (!area.contains(p)) return null;
         const i: usize = @intCast(p.y - area.y);
         if (i < visible.len and visible[i].kind != '@') return .{ .index = i, .pos = p };
     }
-    if (focused and ctx.shortcut(tui.Context.context_menu_key)) {
+    if (item.shortcut(tui.Context.context_menu_key)) {
         for (visible, 0..) |row, i| {
             if (row.kind == '@') continue;
             const row_offset: i32 = @intCast(i);
@@ -287,7 +287,8 @@ pub fn draw(self: *Document, ctx: *tui.Context, menu: *ContextMenu, search: *Sea
         ctx.line(bounds, 0, if (self.message.len != 0) self.message else "Empty file", .{ .fg = theme.gutter });
         return;
     }
-    if (focused and ctx.shortcut(.home)) {
+    const preview = ctx.lastItem();
+    if (ctx.shortcut(.home)) {
         self.column = 0;
         self.scroll().top = 0;
     }
@@ -295,7 +296,7 @@ pub fn draw(self: *Document, ctx: *tui.Context, menu: *ContextMenu, search: *Sea
     const range = ctx.viewport(bounds, self.scroll(), self.visibleRows().len, .{ .keyboard = focused, .scrollbar = .auto });
     const area = range.area;
     const visible = self.visibleRows()[range.start..range.end];
-    if (lineRequest(ctx, area, visible, focused)) |request| {
+    if (lineRequest(preview, area, visible)) |request| {
         const row = visible[request.index];
         menu.open(ctx, request.pos, range.start + request.index, self.file.path, .{
             .number = if (row.new == 0) row.old else row.new,
@@ -308,10 +309,8 @@ pub fn draw(self: *Document, ctx: *tui.Context, menu: *ContextMenu, search: *Sea
     const sign, const body = rest.splitAtColumn(if (self.source_mode and !compact) 0 else 2);
     search.revealColumn(ctx, &self.column, body.columns());
     const step = @min(8, @max(1, body.columns() / 2));
-    if (focused) {
-        if (ctx.shortcut(.left)) self.column -|= step;
-        if (ctx.shortcut(.right) and self.clipped) self.column +|= step;
-    }
+    if (ctx.shortcut(.left)) self.column -|= step;
+    if (ctx.shortcut(.right) and self.clipped) self.column +|= step;
     self.clipped = false;
     for (visible, 0..) |*row, i| {
         if (row.kind == '@') {

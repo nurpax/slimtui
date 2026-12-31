@@ -295,6 +295,23 @@ struct ClipScope {
 
 using Point = std::tuple<int32_t, int32_t>;
 
+struct Item {
+    std::weak_ptr<Frame> owner;
+    uint64_t generation;
+    StItem handle;
+
+    StItem active() const {
+        auto frame = owner.lock();
+        if (!frame || frame->generation != generation || !st_in_frame(frame->ctx))
+            throw std::runtime_error("item belongs to an expired frame");
+        return handle;
+    }
+};
+
+struct Interaction : Item {
+    StInteraction value;
+};
+
 struct Context {
     // The Zig clipboard borrows the session through end_frame or abort_frame.
     std::shared_ptr<StSession> host;
@@ -510,18 +527,6 @@ NB_MODULE(_native, m) {
             const char *data = st_text_plain(text.value.get(), &length);
             return nb::str(data, length);
         }, "The displayed text without styling.");
-    nb::class_<StInteraction>(m, "Interaction")
-        .def_ro("rect", &StInteraction::rect)
-        .def_ro("focused", &StInteraction::focused)
-        .def_ro("hovered", &StInteraction::hovered)
-        .def_ro("pressed", &StInteraction::pressed)
-        .def_ro("held", &StInteraction::held)
-        .def_ro("dragged", &StInteraction::dragged)
-        .def_ro("released", &StInteraction::released)
-        .def_ro("clicked", &StInteraction::clicked)
-        .def_ro("activated", &StInteraction::activated)
-        .def_ro("mouse_x", &StInteraction::mouse_x)
-        .def_ro("mouse_y", &StInteraction::mouse_y);
     nb::class_<ClipScope>(m, "_ClipScope")
         .def("__enter__", &ClipScope::enter)
         .def("__exit__", &ClipScope::exit, nb::arg().none(), nb::arg().none(), nb::arg().none());
@@ -676,6 +681,38 @@ NB_MODULE(_native, m) {
         }, "x"_a, "y"_a, "Copy a rendered cell. Wide glyph continuations have empty text and width zero.")
         .def("row_text", &Framebuffer::row_text, "row"_a);
 
+    nb::class_<Item>(m, "Item")
+        .def("shortcut", [](const Item &i, const Shortcut &key) {
+            return st_item_shortcut(i.active(), key.key);
+        }, "key"_a, "Register on every draw. Only the focused item can receive the shortcut.")
+        .def("mouse_press", [](const Item &i) -> std::optional<Point> {
+            StPoint p;
+            if (st_mouse_press_for(i.active(), &p)) return Point{p.x, p.y};
+            return std::nullopt;
+        })
+        .def("right_click", [](const Item &i) -> std::optional<Point> {
+            StPoint p;
+            if (st_right_click_for(i.active(), &p)) return Point{p.x, p.y};
+            return std::nullopt;
+        })
+        .def("context_request", [](const Item &i) -> std::optional<Point> {
+            StPoint p;
+            if (st_context_request_for(i.active(), &p)) return Point{p.x, p.y};
+            return std::nullopt;
+        });
+    nb::class_<Interaction, Item>(m, "Interaction")
+        .def_prop_ro("rect", [](const Interaction &i) { return i.value.rect; })
+        .def_prop_ro("focused", [](const Interaction &i) { return i.value.focused; })
+        .def_prop_ro("hovered", [](const Interaction &i) { return i.value.hovered; })
+        .def_prop_ro("pressed", [](const Interaction &i) { return i.value.pressed; })
+        .def_prop_ro("held", [](const Interaction &i) { return i.value.held; })
+        .def_prop_ro("dragged", [](const Interaction &i) { return i.value.dragged; })
+        .def_prop_ro("released", [](const Interaction &i) { return i.value.released; })
+        .def_prop_ro("clicked", [](const Interaction &i) { return i.value.clicked; })
+        .def_prop_ro("activated", [](const Interaction &i) { return i.value.activated; })
+        .def_prop_ro("mouse_x", [](const Interaction &i) { return i.value.mouse_x; })
+        .def_prop_ro("mouse_y", [](const Interaction &i) { return i.value.mouse_y; });
+
     nb::class_<Context>(m, "Context")
         .def(nb::init<const Style &>(), "style"_a)
         .def("begin_frame", &Context::begin_frame, "fb"_a, "events"_a = nb::tuple(), "now_ns"_a = 0)
@@ -738,8 +775,12 @@ NB_MODULE(_native, m) {
             return st_reserve(c.active(), width, height);
         }, nb::kw_only(), "width"_a = 0, "height"_a = 1,
            "Advance layout without drawing or taking input. Defaults to one full-width row.")
+        .def("last_item", [](Context &c) {
+            return Item{c.frame, c.frame->generation, st_last_item(c.active())};
+        }, "Capture the last target for this draw. Inactive targets yield an inert handle.")
         .def("invisible_button", [](Context &c, nb::str name, int32_t width, int32_t height) {
-            return st_invisible_button(c.active(), utf8(name), width, height);
+            auto value = st_invisible_button(c.active(), utf8(name), width, height);
+            return Interaction{{c.frame, c.frame->generation, value.item}, value};
         }, "name"_a, nb::kw_only(), "width"_a = 0, "height"_a = 1,
            "Reserve a focusable item. clicked reports a pointer click and activated reports Enter or Space.")
         .def("content_rect", [](Context &c) { return st_content_rect(c.active()); })
@@ -888,12 +929,12 @@ NB_MODULE(_native, m) {
             if (label.styled) return st_styled_button(c.active(), label.styled.get(), opts);
             return st_button_ex(c.active(), label.bytes(), opts);
         }, "label"_a, nb::kw_only(), "id"_a = nb::none(), "shortcut"_a = nb::none())
-        .def("shortcut", [](Context &c, const Shortcut &key, nb::str scope) {
-            std::string_view value = utf8(scope);
-            if (value == "local") return st_shortcut(c.active(), key.key);
-            if (value == "global") return st_shortcut_ex(c.active(), key.key, ST_SHORTCUT_GLOBAL);
-            throw nb::value_error("scope must be 'local' or 'global'");
-        }, "key"_a, nb::kw_only(), "scope"_a = "local")
+        .def("shortcut", [](Context &c, const Shortcut &key) {
+            return st_shortcut(c.active(), key.key);
+        }, "key"_a, "Bind in the current child or at the root of the active layer.")
+        .def("global_shortcut", [](Context &c, const Shortcut &key) {
+            return st_global_shortcut(c.active(), key.key);
+        }, "key"_a, "Claim an unhandled key across child and popup boundaries.")
         .def("wrap_text", [](Context &c, nb::str text, int32_t width) {
             size_t count;
             auto rows = st_wrap_text(c.active(), utf8(text), width, &count);

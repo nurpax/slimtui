@@ -105,19 +105,34 @@ saw, and it lets a control return its interaction before later controls run.
   release, even outside its rectangle. Hover alone leaves focus unchanged.
 - The focused control gets its editing or activation keys first. Enter in a
   text field can submit it even if an earlier button also binds Enter.
-  For keys the control leaves unhandled, the first matching shortcut in
-  drawing order wins.
-- A local shortcut belongs to the main UI or to the popup you're drawing
-  when you call `ctx.shortcut`. For example, `ctx.shortcut(.escape)` outside
-  a popup works only when no popup is open. The same call inside a popup
-  works only while that popup is on top. This lets Esc close the fullscreen
-  preview in the [browser](../examples/browser.zig) without also clearing the
-  file filter behind it.
+- For other keys, the focused item's `item.shortcut` has priority, followed
+  by the innermost child containing focus, its ancestors and the layer root.
+  `ctx.shortcut` and button shortcuts belong to the child where they are
+  submitted. A child can contain focus through a descendant even if the child
+  itself is not focusable. Within one scope the first match wins.
+- Local shortcuts stay in the active popup layer. Move a binding to the
+  root for an application fallback that stops working while a popup is open.
 - To keep Ctrl+Q working even when the preview is open, the browser checks
-  `ctx.shortcutEx(.ctrl('q'), .global)` once at the start of drawing.
-  Python uses `tui.shortcut(Key.ctrl("q"), scope="global")`.
+  `ctx.globalShortcut(.ctrl('q'))` once at the start of drawing.
+  Python uses `tui.global_shortcut(Key.ctrl("q"))`.
 - Directional focus navigation waits until frame completion so a shortcut
   later in the draw function can claim the arrow. Tab follows submission order.
+
+Submit each binding on every draw so it can take priority on the next
+frame. A new binding can still take an unclaimed key. If a previously
+matched item or child disappears or skips its binding, the key is discarded.
+Avoid short-circuiting the second registration when two keys do the same thing.
+
+```zig
+if (ctx.shortcut(.left)) previousPage();
+const item = ctx.invisibleButton("Volume", .{});
+if (item.shortcut(.left)) volume -|= 1;
+if (item.shortcut(.right)) volume +|= 1;
+```
+
+The focused slider gets Left even though the page checks it first. Enter
+and Space still set `item.activated`. See the [Python sliders](../examples/colors.py)
+for the same pattern with `item.shortcut(Key.left)`.
 
 ## Layout, windows and custom controls
 
@@ -136,15 +151,16 @@ Choose a primitive according to what the region needs.
 | Independent layout, scrolling and focus within a pane | `beginChild` establishes a child scope inside a rectangle |
 | A layer above the current UI | `openPopup` and `beginPopupModal` give the popup its own draw list and input layer |
 
-A focusable child registers its surface as the last item. Before submitting
-another item, use `ctx.itemMousePress()` (Python `tui.item_mouse_press()`)
-to select a row on primary press. It returns a screen position only when
-the surface received the press. A control on top takes priority.
+A focusable child is itself an item. Call `const child = ctx.lastItem();`
+(Python `child = tui.last_item()`) immediately after entering it.
+`child.mousePress()` and `child.rightClick()` return screen coordinates
+when the child receives the event. Controls inside the child take priority.
+Use `child.contextRequest()` to include Shift+F10. The Python methods are
+`mouse_press()`, `right_click()` and `context_request()`.
 
 Only end a scope that opened successfully. Put `defer ctx.endChild();` inside
 the successful `if` branch. A child shares its parent's drawing layer.
-`isWindowFocused()` lets a pane offer shortcuts while one of its controls has
-focus. See [windows](../examples/windows.zig) for pane composition and the
+Use `isWindowFocused()` to draw a focus indicator for the whole pane. See [windows](../examples/windows.zig) for pane composition and the
 [demo](../examples/demo.zig) for controls built from interaction and drawing.
 
 ## Drawing and clipping

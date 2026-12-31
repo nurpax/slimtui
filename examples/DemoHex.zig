@@ -44,19 +44,17 @@ pub fn draw(self: *Hex, ctx: *tui.Context, inactive: tui.CellStyle) void {
     const layout: Layout = .init(item.rect.columns());
     const columns = layout.columns;
     const old = self.cursor;
-    if (item.focused) {
-        const page = height * columns;
-        if (ctx.shortcut(.left)) self.cursor -|= 1;
-        if (ctx.shortcut(.right)) self.cursor += 1;
-        if (ctx.shortcut(.up)) self.cursor -|= columns;
-        if (ctx.shortcut(.down)) self.cursor += columns;
-        if (ctx.shortcut(.page_up)) self.cursor -|= page;
-        if (ctx.shortcut(.page_down)) self.cursor += page;
-        if (ctx.shortcut(.home)) self.cursor = 0;
-        if (ctx.shortcut(.end)) self.cursor = bytes.len - 1;
-        self.cursor = @min(bytes.len - 1, self.cursor);
-        if (old != self.cursor) self.anchor = self.cursor;
-    }
+    const page = height * columns;
+    if (item.shortcut(.left)) self.cursor -|= 1;
+    if (item.shortcut(.right)) self.cursor += 1;
+    if (item.shortcut(.up)) self.cursor -|= columns;
+    if (item.shortcut(.down)) self.cursor += columns;
+    if (item.shortcut(.page_up)) self.cursor -|= page;
+    if (item.shortcut(.page_down)) self.cursor += page;
+    if (item.shortcut(.home)) self.cursor = 0;
+    if (item.shortcut(.end)) self.cursor = bytes.len - 1;
+    self.cursor = @min(bytes.len - 1, self.cursor);
+    if (old != self.cursor) self.anchor = self.cursor;
     // Keep a visible cursor in view on resize. Wheel scrolling may have
     // deliberately left the cursor offscreen.
     const row_index = self.cursor / columns;

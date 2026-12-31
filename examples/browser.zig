@@ -346,7 +346,7 @@ const Browser = struct {
     }
 
     fn draw(self: *Browser, ctx: *tui.Context, size: tui.Size) Action {
-        if (ctx.shortcutEx(.ctrl('q'), .global)) ctx.requestQuit();
+        if (ctx.globalShortcut(.ctrl('q'))) ctx.requestQuit();
         if (!ctx.isPopupOpen("preview-full")) {
             const action = self.drawSplit(ctx, size);
             if (action != .none) return action;

@@ -1751,12 +1751,11 @@ test "global shortcuts cross popup layers but respect editing, disabled scopes a
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
         if (i == 0) ctx.openPopup("outer");
         try t.expect(!ctx.shortcut(.ctrl('q')));
-        try t.expect(!ctx.shortcutEx(.ctrl('q'), .local));
-        try t.expect(!ctx.shortcutEx(.char('q'), .global));
+        try t.expect(!ctx.globalShortcut(.char('q')));
         ctx.beginDisabled(true);
-        try t.expect(!ctx.shortcutEx(.ctrl('q'), .global));
+        try t.expect(!ctx.globalShortcut(.ctrl('q')));
         ctx.endDisabled();
-        if (i == 2) try t.expect(ctx.shortcutEx(.ctrl('q'), .global));
+        if (i == 2) try t.expect(ctx.globalShortcut(.ctrl('q')));
 
         try t.expect(ctx.beginPopupModal("outer", .{}));
         if (i == 0) ctx.openPopup("inner");
@@ -1766,7 +1765,7 @@ test "global shortcuts cross popup layers but respect editing, disabled scopes a
         if (i == 1) try t.expectEqualStrings("q", result.value);
         ctx.endPopup();
         ctx.endPopup();
-        try t.expect(!ctx.shortcutEx(.ctrl('q'), .global));
+        try t.expect(!ctx.globalShortcut(.ctrl('q')));
         try ctx.endFrame(&fb);
     }
 }
@@ -1792,6 +1791,91 @@ test "reserve advances layout without consuming focus or leaving a context menu 
     try expectRow(&fb, 1, "                    ");
 }
 
+test "shortcut priority follows focused item, child ancestry and root in either order" {
+    for ([_]bool{ true, false }) |outer_first| {
+        var ctx: ui.Context = .init(a);
+        defer ctx.deinit();
+        var fb: ui.Framebuffer = try .init(a, 40, 8);
+        defer fb.deinit();
+        const keys = [_]ui.Key{ .left, .home, .end, .ctrl('s'), .enter, .tab, .left, .home };
+        for (0..keys.len + 1) |i| {
+            ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0) &.{} else &.{.press(keys[i - 1])} });
+            if (outer_first) {
+                try t.expectEqual(i == 7, ctx.shortcut(.left));
+                try t.expectEqual(i == 8, ctx.shortcut(.home));
+                try t.expect(!ctx.shortcut(.end));
+                try t.expect(!ctx.shortcut(.ctrl('s')));
+            }
+            try t.expect(ctx.beginChild("outer", .{ .height = 5 }));
+            if (outer_first) try t.expect(!ctx.shortcut(.home));
+            try t.expect(ctx.beginChild("inner", .{}));
+            if (outer_first) try t.expect(!ctx.shortcut(.left));
+            const slider = ctx.invisibleButton("slider", .{});
+            try t.expectEqual(i == 1, slider.shortcut(.left));
+            try t.expect(!slider.shortcut(.left));
+            try t.expectEqual(i == 5, slider.activated);
+            try t.expect(!slider.shortcut(.enter));
+            if (!outer_first) try t.expect(!ctx.shortcut(.left));
+            try t.expectEqual(i == 2, ctx.shortcut(.home));
+            try t.expect(!ctx.shortcut(.home));
+            try t.expectEqual(i == 4, ctx.buttonEx("Save", .{ .shortcut = .ctrl('s') }));
+            ctx.endChild();
+            if (!outer_first) try t.expect(!ctx.shortcut(.home));
+            try t.expectEqual(i == 3, ctx.shortcut(.end));
+            ctx.endChild();
+            if (!outer_first) {
+                try t.expectEqual(i == 7, ctx.shortcut(.left));
+                try t.expectEqual(i == 8, ctx.shortcut(.home));
+                try t.expect(!ctx.shortcut(.end));
+                try t.expect(!ctx.shortcut(.ctrl('s')));
+            }
+            // Skip the Save button on the next Tab by focusing a sibling.
+            if (i == 6) ctx.focusNextItem(.always);
+            _ = ctx.button("outside");
+            try ctx.endFrame(&fb);
+        }
+    }
+}
+
+test "unhandled item routes expire without firing a fallback or moving focus" {
+    const Change = enum { skip_binding, disable, omit };
+    for (std.enums.values(Change)) |change| {
+        var ctx: ui.Context = .init(a);
+        defer ctx.deinit();
+        var fb: ui.Framebuffer = try .init(a, 32, 4);
+        defer fb.deinit();
+        ctx.beginFrame(.{ .size = fb.size() });
+        const first = ctx.invisibleButton("first", .{});
+        try t.expect(!first.shortcut(.down));
+        _ = ctx.button("second");
+        try ctx.endFrame(&fb);
+        const focus = ctx.focusedId().?;
+
+        // Interrupting a draw must not lose the completed layout's binding.
+        ctx.beginFrame(.{ .size = fb.size() });
+        const stale = ctx.invisibleButton("first", .{});
+        ctx.abortFrame();
+
+        ctx.beginFrame(.{ .size = fb.size(), .events = &.{.press(.down)} });
+        try t.expect(!ctx.shortcut(.down));
+        if (change != .omit) {
+            ctx.beginDisabled(change == .disable);
+            const item = ctx.invisibleButton("first", .{});
+            if (change == .disable) try t.expect(!item.shortcut(.down));
+            ctx.endDisabled();
+        }
+        _ = ctx.button("second");
+        try t.expect(!stale.shortcut(.down));
+        try t.expect(!ctx.shortcut(.down));
+        try ctx.endFrame(&fb);
+        if (change == .skip_binding) try t.expectEqual(focus, ctx.focusedId().?);
+
+        ctx.beginFrame(.{ .size = fb.size(), .events = &.{.press(.down)} });
+        try t.expect(ctx.shortcut(.down));
+        try ctx.endFrame(&fb);
+    }
+}
+
 test "primary press belongs to the clipped child surface or its control once" {
     var ctx: ui.Context = .init(a);
     defer ctx.deinit();
@@ -1809,11 +1893,15 @@ test "primary press belongs to the clipped child surface or its control once" {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
         ctx.pushClipRect(ctx.contentRect().takeColumns(12));
         try t.expect(ctx.beginChild("pane", .{ .focusable = true, .area = .{ .x = 5, .y = 1, .width = 11, .height = 4 } }));
+        const pane = ctx.lastItem();
         const press = ctx.itemMousePress();
         try t.expectEqual(if (i == 1) surface else null, press);
         try t.expectEqual(press, ctx.itemMousePress());
         const item = ctx.invisibleButton("control", .{});
         try t.expectEqual(if (i == 5) control else null, ctx.itemMousePress());
+        try t.expectEqual(press, pane.mousePress());
+        try t.expectEqual(if (i == 10) surface else null, pane.rightClick());
+        try t.expectEqual(ctx.itemMousePress(), item.mousePress());
         try t.expectEqual(i == 5, item.pressed);
         try t.expectEqual(i == 6, item.clicked);
         ctx.endChild();

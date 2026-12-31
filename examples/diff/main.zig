@@ -325,7 +325,7 @@ const App = struct {
     }
 
     fn draw(self: *App, ctx: *tui.Context, size: tui.Size) !void {
-        if (ctx.shortcutEx(.ctrl('q'), .global)) ctx.requestQuit();
+        if (ctx.globalShortcut(.ctrl('q'))) ctx.requestQuit();
         if (ctx.shortcut(.f2)) self.setTheme(self.theme.next());
         ctx.style = self.theme.style;
         self.help.draw(ctx, self.review_source == .git, self.theme);

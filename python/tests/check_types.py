@@ -12,6 +12,7 @@ from slimtui import (
     ColorValue,
     DrawList,
     Interaction,
+    Item,
     CheckboxResult,
     Cond,
     Context,
@@ -60,6 +61,11 @@ def check_api(ctx: Context, fb: Framebuffer) -> None:
         assert_type(frame, Context)
         item = ctx.invisible_button("sample", height=2)
         assert_type(item, Interaction)
+        assert_type(ctx.last_item(), Item)
+        assert_type(item.shortcut(Key.left), bool)
+        assert_type(item.mouse_press(), tuple[int, int] | None)
+        assert_type(item.right_click(), tuple[int, int] | None)
+        assert_type(item.context_request(), tuple[int, int] | None)
         assert_type(item.activated, bool)
         assert_type(item.rect, Rect)
         draw = ctx.draw_list()
@@ -144,7 +150,7 @@ def check_api(ctx: Context, fb: Framebuffer) -> None:
         with ctx.disabled(), ctx.id_scope(42):
             assert_type(ctx.button("OK", id="confirm", shortcut=Key.enter), bool)
             assert_type(ctx.get_item_id(), int | None)
-        assert_type(ctx.shortcut(Key.ctrl("q"), scope="global"), bool)
+        assert_type(ctx.global_shortcut(Key.ctrl("q")), bool)
         assert_type(ctx.checkbox("Flag", False, id=42), CheckboxResult)
         result = ctx.input_text("Name", "", select_all_on_focus=False, select_all=True)
         assert_type(result, InputTextResult)
@@ -161,7 +167,7 @@ def check_api(ctx: Context, fb: Framebuffer) -> None:
 
 def check_invalid_calls(ctx: Context) -> None:
     # Strict mypy reports unused ignores if these calls become valid.
-    ctx.shortcut(Key.ctrl("q"), scope="invalid")  # type: ignore[arg-type]
+    ctx.global_shortcut(Key.tab)  # type: ignore[arg-type]
     ctx.shortcut(Key.tab)  # type: ignore[arg-type]
     ctx.shortcut(Event.text("x"))  # type: ignore[arg-type]
     ctx.button("Open", shortcut=Event.mouse_up(1, 2))  # type: ignore[arg-type]

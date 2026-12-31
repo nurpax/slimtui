@@ -10,7 +10,7 @@ from . import _native
 from ._style import Attr, ColorValue, Style
 from ._native import (
     BoxStyle, Cell, CellStyle, Color, Cond, DrawList, Event, Framebuffer, IdConflict,
-    Interaction, ListRow, Rect, ScopeError, Shortcut, Span, Stats, Text, Viewport,
+    Interaction, Item, ListRow, Rect, ScopeError, Shortcut, Span, Stats, Text, Viewport,
 )
 
 
@@ -23,6 +23,7 @@ __all__ = [
     "Color",
     "DrawList",
     "Interaction",
+    "Item",
     "CheckboxResult",
     "Cond",
     "Context",

@@ -315,7 +315,9 @@ def test_installed_type_information():
     assert "def text_width(self, text: str | Span | Text)" in stub
     assert "def _input_text(" in stub
     assert "def _checkbox(" in stub
-    assert 'scope: Literal["local", "global"] = "local"' in stub
+    context = stub.split("class Context:", 1)[1]
+    assert "def shortcut(self, key: Shortcut) -> bool:" in context
+    assert "def global_shortcut(self, key: Shortcut) -> bool:" in context
     assert 'axis: Literal["x", "y"]' in stub
     assert 'resize: Literal["equal", "keep_first", "keep_second"]' in stub
     assert 'def move_divider(self, axis: Literal["x", "y"], delta: int)' in stub

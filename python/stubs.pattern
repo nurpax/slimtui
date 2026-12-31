@@ -1,6 +1,6 @@
 # These native types are produced by factories or returned by the framework.
 # Without an explicit signature, type checkers allow a zero-argument constructor.
-^_native\.(Event|Shortcut|IdConflict|Interaction|DrawList|Cell|Stats|_ClipScope)\.__prefix__$:
+^_native\.(Event|Shortcut|IdConflict|Item|Interaction|DrawList|Cell|Stats|_ClipScope)\.__prefix__$:
     \from typing import Never
     def __init__(self, _no_public_constructor: Never, /) -> None: ...
 
@@ -11,10 +11,6 @@
 ^_native\.Context\.move_divider$:
     \from typing import Literal
     def move_divider(self, axis: Literal["x", "y"], delta: int) -> None: ...
-
-^_native\.Context\.shortcut$:
-    \from typing import Literal
-    def shortcut(self, key: Shortcut, *, scope: Literal["local", "global"] = "local") -> bool: ...
 
 ^_native\.Text\.__init__$:
     def __init__(self, *parts: str | Span | Text) -> None: ...

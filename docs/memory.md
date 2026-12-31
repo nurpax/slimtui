@@ -10,7 +10,7 @@ The application supplies the backing allocator and keeps it alive through teardo
 Application
 ├── Context                                      deinit()
 │   ├── gpa
-│   │   ├── previous and current hit targets      swapped on successful endFrame
+│   │   ├── hit targets and shortcut bindings     swapped on successful endFrame
 │   │   ├── retained popup stack                  copied on successful endFrame
 │   │   ├── child, split and focus-once maps      keyed by scoped ID
 │   │   └── event queue and text/paste bytes      freed during compaction or teardown
@@ -51,6 +51,11 @@ Application strings can be reused as soon as the widget call returns. During `en
 ## Stable addresses and storage reuse
 
 The [Python adapter](../python/adapter.cpp) shares native style storage between a context, its theme and saved entries. An entry identifies a field in that storage, so assigning a new theme keeps saved entries live. Holding an entry keeps the style data alive without retaining the context. Use `.copy()` for an independent value. Supplying an explicit style to a Python list row snapshots its value at construction.
+
+An `Item` returned by `lastItem` or embedded in an `Interaction` borrows the
+context for this draw. Its index stays valid as more controls are submitted.
+Ending or aborting the frame expires the handle. Python raises `RuntimeError`
+on expired method calls. Only IDs and keys are retained for shortcut routing.
 
 [Windows](../src/window.zig) and [child frames](../src/child.zig) link to parents. The context keeps child pointers for focus reveal after layout. The frame arena keeps those addresses stable even as the list of pointers grows. Draw commands use indices for late focus styling. Saved clips live inline on the scope stack and reuse slots on pop. Avoid retaining pointers into any growing list across append.
 

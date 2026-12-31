@@ -227,12 +227,8 @@ export fn st_end_disabled(ctx: *Context) void {
 export fn st_shortcut(ctx: *Context, bits: u32) bool {
     return ctx.shortcut(tui.Key.decode(bits) orelse return false);
 }
-export fn st_shortcut_ex(ctx: *Context, bits: u32, scope: enum(c_int) { local, global, _ }) bool {
-    return ctx.shortcutEx(tui.Key.decode(bits) orelse return false, switch (scope) {
-        .local => .local,
-        .global => .global,
-        _ => return false,
-    });
+export fn st_global_shortcut(ctx: *Context, bits: u32) bool {
+    return ctx.globalShortcut(tui.Key.decode(bits) orelse return false);
 }
 const InputTextResult = extern struct {
     value: [*]const u8,
@@ -431,7 +427,25 @@ export fn st_focus_region(ctx: *Context, name: [*:0]const u8, area: Rect) bool {
     return ctx.focusRegion(std.mem.span(name), area.rect());
 }
 
+export fn st_last_item(ctx: *Context) tui.Item {
+    return ctx.lastItem();
+}
+export fn st_item_shortcut(item: tui.Item, bits: u32) bool {
+    return item.shortcut(tui.Key.decode(bits) orelse return false);
+}
+export fn st_mouse_press_for(item: tui.Item, out: *Point) bool {
+    return reportPoint(item.mousePress(), out);
+}
+export fn st_right_click_for(item: tui.Item, out: *Point) bool {
+    return reportPoint(item.rightClick(), out);
+}
+
+export fn st_context_request_for(item: tui.Item, out: *Point) bool {
+    return reportPoint(item.contextRequest(), out);
+}
+
 const Interaction = extern struct {
+    item: tui.Item,
     rect: Rect,
     focused: bool,
     hovered: bool,
@@ -450,6 +464,7 @@ export fn st_reserve(ctx: *Context, width: i32, height: i32) Rect {
 export fn st_invisible_button(ctx: *Context, name: [*:0]const u8, width: i32, height: i32) Interaction {
     const item = ctx.invisibleButton(std.mem.span(name), .{ .width = width, .height = height });
     return .{
+        .item = item.item,
         .rect = .from(item.rect),
         .focused = item.focused,
         .hovered = item.hovered,

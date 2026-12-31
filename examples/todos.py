@@ -44,7 +44,7 @@ class Todos:
         self.draft = ""
 
     def draw(self, tui: slimtui.Context) -> None:
-        if tui.shortcut(Key.ctrl("q"), scope="global") or tui.shortcut(Key.char("q")):
+        if tui.global_shortcut(Key.ctrl("q")) or tui.shortcut(Key.char("q")):
             tui.request_quit()
         area = tui.content_rect()
         if area.width < 18 or area.height < 4:
@@ -65,16 +65,15 @@ class Todos:
 
     def rows(self, tui: slimtui.Context) -> None:
         reveal = False
-        if tui.is_window_focused():
-            if tui.shortcut(Key.up):
-                self.selected = max(0, self.selected - 1)
-                reveal = True
-            if tui.shortcut(Key.down):
-                self.selected = min(len(self.todos) - 1, self.selected + 1)
-                reveal = True
-            if tui.shortcut(Key.space):
-                todo = self.todos[self.selected]
-                todo.done = not todo.done
+        if tui.shortcut(Key.up):
+            self.selected = max(0, self.selected - 1)
+            reveal = True
+        if tui.shortcut(Key.down):
+            self.selected = min(len(self.todos) - 1, self.selected + 1)
+            reveal = True
+        if tui.shortcut(Key.space):
+            todo = self.todos[self.selected]
+            todo.done = not todo.done
 
         with tui.list_selection(SELECTION, overrides=Attr.bg):
             for i, todo in enumerate(self.todos):

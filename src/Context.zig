@@ -20,7 +20,6 @@ pub const PopupOptions = @import("window.zig").Options;
 
 pub const Key = @import("key.zig").Key;
 pub const context_menu_key: Key = .shift(.f10);
-pub const ShortcutScope = enum { local, global };
 pub const Cond = enum { always, once, appearing };
 pub const Options = struct { id: ?IdKey = null, shortcut: ?Key = null };
 pub const InputOptions = struct { id: ?IdKey = null, area: ?grid.Rect = null, width: i32 = 16, max_bytes: ?usize = null, select_all_on_focus: bool = true, select_all: bool = false };
@@ -133,6 +132,12 @@ const SavedClip = struct {
     hit: grid.Rect,
 };
 const FieldKind = enum { none, single, multiline };
+const Binding = struct {
+    key: Key,
+    owner: Id,
+    kind: enum { item, pane },
+};
+
 const Target = struct {
     // Pointer targets keep their own IDs. The row owns the fallback menu
     // and the child surface owns keyboard navigation for all its rows.
@@ -291,6 +296,10 @@ head: usize = 0,
 edit_target: ?Id = null,
 edits: []const Event = &.{},
 unclaimed: ?Key = null,
+routed: ?Binding = null,
+bindings: std.ArrayList(Binding) = .empty,
+next_bindings: std.ArrayList(Binding) = .empty,
+generation: u64 = 0,
 transition: ?Event = null,
 navigation: ?struct { target: Id, key: Key } = null,
 focus_next: ?Cond = null,
@@ -322,6 +331,8 @@ pub fn deinit(self: *Context) void {
     self.focused_once.deinit(self.gpa);
     self.previous.deinit(self.gpa);
     self.current.deinit(self.gpa);
+    self.bindings.deinit(self.gpa);
+    self.next_bindings.deinit(self.gpa);
     for (self.queue.items) |event| self.freeEvent(event);
     self.queue.deinit(self.gpa);
     self.scratch.deinit();
@@ -447,6 +458,9 @@ fn freeEvent(self: *Context, event: Event) void {
 pub fn beginFrame(self: *Context, input: FrameInput) void {
     std.debug.assert(!self.in_frame);
     self.in_frame = true;
+    self.generation +%= 1;
+    self.next_bindings.clearRetainingCapacity();
+    self.routed = null;
     self.completed_frame = false;
     self.clipboard = input.clipboard;
     self.size = input.size;
@@ -529,6 +543,14 @@ pub fn beginFrame(self: *Context, input: FrameInput) void {
         }
         self.transition = first;
         self.dispatch(first);
+        if (self.unclaimed) |key| {
+            if (self.resolveShortcut(key)) |binding| {
+                // A missing recipient drops its key, including arrow navigation.
+                self.routed = binding;
+                self.unclaimed = null;
+                self.arrow_target = null;
+            }
+        }
         if (self.route.focused != self.before.focused) self.route.caret = .{ .select_on_focus = first == .key };
         self.head += 1;
     }
@@ -764,6 +786,7 @@ pub fn endFrame(self: *Context, fb: *grid.Framebuffer) error{ UnbalancedScope, S
         self.head -= 1;
         self.queue.items[self.head] = .press(.space);
     }
+    std.mem.swap(std.ArrayList(Binding), &self.bindings, &self.next_bindings);
     std.mem.swap(std.ArrayList(Target), &self.current, &self.previous);
     self.deadline = self.frame_deadline;
     self.started = true;
@@ -892,6 +915,7 @@ fn consumeOutside(self: *Context, e: Event) bool {
 // Input never crosses a popup boundary, even when both scopes are submitted
 // in the opposite order to the event that opens or closes the popup.
 fn clearInput(self: *Context) void {
+    self.routed = null;
     self.transition = null;
     self.unclaimed = null;
     self.navigation = null;
@@ -989,12 +1013,67 @@ fn lastVisibleTarget(self: *const Context) ?Target {
     return if (target.id == id and target.depth == self.window.depth) target else null;
 }
 
+/// A handle to a submitted target. Expires at endFrame or abortFrame.
+/// The context must outlive the handle.
+pub const Item = extern struct {
+    ctx: *Context,
+    generation: u64,
+    index: usize,
+
+    fn target(self: Item) ?Target {
+        const ctx = self.ctx;
+        if (!ctx.in_frame or ctx.generation != self.generation or ctx.scope_error != null) return null;
+        if (self.index >= ctx.current.items.len) return null;
+        const submitted = ctx.current.items[self.index];
+        return if (submitted.depth == ctx.window.depth) submitted else null;
+    }
+
+    /// Register on every draw. Only the focused item can receive the key.
+    pub fn shortcut(self: Item, key: Key) bool {
+        const submitted = self.target() orelse return false;
+        return self.ctx.bindShortcut(.{ .owner = submitted.id, .kind = .item, .key = key.canonical() });
+    }
+
+    /// Screen position of a primary press routed to this target.
+    pub fn mousePress(self: Item) ?grid.Point {
+        return self.ctx.mousePressFor(self.target() orelse return null);
+    }
+
+    /// Screen position of a right click released on this target.
+    pub fn rightClick(self: Item) ?grid.Point {
+        return self.ctx.rightClickFor(self.target() orelse return null);
+    }
+
+    /// Right-click position or the first visible cell for Shift+F10.
+    pub fn contextRequest(self: Item) ?grid.Point {
+        const submitted = self.target() orelse return null;
+        const group = submitted.group;
+        const owner = if (group != null and group.?.selected) group.?.surface else submitted.id;
+        if (self.ctx.bindShortcut(.{ .owner = owner, .kind = .item, .key = context_menu_key }))
+            return .{ .x = submitted.bounds.x, .y = submitted.bounds.y };
+        return self.ctx.rightClickFor(submitted);
+    }
+};
+
+/// Capture the last visible target before submitting other widgets.
+/// An unavailable target yields an inert handle.
+pub fn lastItem(self: *Context) Item {
+    return .{
+        .ctx = self,
+        .generation = self.generation,
+        .index = if (self.lastVisibleTarget() != null) self.current.items.len - 1 else std.math.maxInt(usize),
+    };
+}
+
 /// Return the screen cell of a primary press routed to the last item.
 /// Reading the position leaves the item's drag and release handling intact.
 pub fn itemMousePress(self: *const Context) ?grid.Point {
+    return self.mousePressFor(self.lastVisibleTarget() orelse return null);
+}
+
+fn mousePressFor(self: *const Context, target: Target) ?grid.Point {
     const event = self.transition orelse return null;
     if (event != .mouse_down or !self.active()) return null;
-    const target = self.lastVisibleTarget() orelse return null;
     if (self.route.held != target.id or !target.bounds.contains(event.mouse_down)) return null;
     return event.mouse_down;
 }
@@ -1002,10 +1081,13 @@ pub fn itemMousePress(self: *const Context) ?grid.Point {
 /// Return the release position only for a right click on the last item.
 /// The primary action and keyboard focus are unaffected.
 pub fn itemRightClick(self: *const Context) ?grid.Point {
+    return self.rightClickFor(self.lastVisibleTarget() orelse return null);
+}
+
+fn rightClickFor(self: *const Context, target: Target) ?grid.Point {
     const e = self.transition orelse return null;
     if (e != .right_up or !self.active()) return null;
     const press = self.before.right_press orelse return null;
-    const target = self.lastVisibleTarget() orelse return null;
     if (!target.bounds.contains(press.pos) or !target.bounds.contains(e.right_up)) return null;
     const released = self.hit(e.right_up) orelse return null;
     if (released.id != press.id) return null;
@@ -1025,15 +1107,13 @@ pub fn itemContextRequest(self: *Context) ?grid.Point {
     if (self.current.getLastOrNull()) |last| {
         if (last.group) |group| {
             const clip = self.window.hit_clip;
-            if (group.selected and last.id == self.getItemId() and group.surface == self.route.focused and
-                clip.height > 0 and clip.width > 0 and self.shortcut(context_menu_key))
+            if (!self.window.last_item_visible and group.selected and last.id == self.getItemId() and
+                clip.height > 0 and clip.width > 0 and
+                self.bindShortcut(.{ .owner = group.surface, .kind = .item, .key = context_menu_key }))
                 return .{ .x = clip.x, .y = std.math.clamp(last.layout.y, clip.y, clip.y +| (clip.height - 1)) };
         }
     }
-    const target = self.lastVisibleTarget() orelse return null;
-    if (self.route.focused == target.id and self.shortcut(context_menu_key))
-        return .{ .x = target.bounds.x, .y = target.bounds.y };
-    return self.itemRightClick();
+    return self.lastItem().contextRequest();
 }
 
 /// Call after the item every frame. Pair a successful begin with endPopup.
@@ -1272,7 +1352,7 @@ pub fn endSelectableGroup(self: *Context) SelectableResult {
     target.selected = group.options.selected;
     if (group.options.reveal) pane.reveal = rect;
     if (target.selected) {
-        if (self.route.focused == target.surface and self.unclaimed == .enter and self.wasSelectedOrClicked(group.id))
+        if (self.route.focused == target.surface and self.wasSelectedOrClicked(group.id))
             result.activated = self.shortcut(.enter);
 
         const draw = &win.list;
@@ -1469,16 +1549,65 @@ pub inline fn checkboxEx(self: *Context, label: anytype, value: *bool, opts: Opt
     return self.control(rich_text.input(label), opts, value);
 }
 
-pub fn shortcut(self: *Context, key: Key) bool {
-    return self.shortcutEx(key, .local);
+// Walk the focus path from the completed layout before running application code.
+// Root and global bindings need no registration. They share the unclaimed key.
+fn resolveShortcut(self: *const Context, key: Key) ?Binding {
+    const focused = self.before.focused orelse return null;
+    if (self.bindings.items.len == 0) return null;
+    for (self.keyboard_targets) |target| {
+        if (target.id != focused) continue;
+        for (self.bindings.items) |binding| {
+            if (binding.key == key and binding.kind == .item and binding.owner == focused) return binding;
+        }
+        var owner = target.owner;
+        while (owner) |id| {
+            for (self.bindings.items) |binding| {
+                if (binding.key == key and binding.kind == .pane and binding.owner == id) return binding;
+            }
+            const state = self.children.get(id) orelse break;
+            owner = state.parent;
+        }
+        break;
+    }
+    return null;
 }
 
-/// Global bindings can claim unhandled keys across popup layers.
-/// Focused widgets retain their keys. The first matching shortcut wins.
-pub fn shortcutEx(self: *Context, key: Key, scope: ShortcutScope) bool {
+fn bindShortcut(self: *Context, binding: Binding) bool {
+    if (self.disabled or self.scope_error != null) return false;
+    self.next_bindings.append(self.gpa, binding) catch oom();
+    if (!self.active()) return false;
+    if (self.routed) |route| {
+        if (!std.meta.eql(binding, route)) return false;
+        self.routed = null;
+        return true;
+    }
+    // A newly submitted binding can still take an unclaimed key.
+    if (self.unclaimed != binding.key) return false;
+    switch (binding.kind) {
+        .item => if (self.before.focused != binding.owner) return false,
+        .pane => if (!self.ownsTarget(binding.owner, self.before.focused orelse return false, self.keyboard_targets)) return false,
+    }
+    self.unclaimed = null;
+    return true;
+}
+
+/// Bind in the current child, including its descendants, or at the layer root.
+/// The last completed frame gives the focused item and then the innermost
+/// focused child priority. Within a scope the first matching call wins.
+pub fn shortcut(self: *Context, key: Key) bool {
     std.debug.assert(self.in_frame);
-    if (scope == .local and !self.active()) return false;
-    if (self.disabled or self.scope_error != null or self.unclaimed != key.canonical()) return false;
+    if (self.window.pane) |pane| {
+        return self.bindShortcut(.{ .key = key.canonical(), .owner = pane.id, .kind = .pane });
+    }
+    return self.active() and self.globalShortcut(key);
+}
+
+/// Claim an unhandled key across child and popup boundaries.
+/// Focused items and children retain their keys.
+pub fn globalShortcut(self: *Context, key: Key) bool {
+    std.debug.assert(self.in_frame);
+    if (self.disabled or self.scope_error != null) return false;
+    if (self.unclaimed != key.canonical()) return false;
     self.unclaimed = null;
     return true;
 }
@@ -1595,9 +1724,9 @@ fn control(self: *Context, label: anytype, opts: Options, check: ?*bool) bool {
     };
     const registration = self.register(id, bounds, .none);
     const eligible = registration == .visible;
-    const activated = (self.active() and eligible and self.route.activate == id and
-        (if (self.route.release) |p| bounds.contains(p) and self.window.hit_clip.contains(p) else true)) or
-        (registration != .inactive and opts.shortcut != null and self.shortcut(opts.shortcut.?));
+    const bound = registration != .inactive and opts.shortcut != null and self.shortcut(opts.shortcut.?);
+    const activated = bound or (self.active() and eligible and self.route.activate == id and
+        (if (self.route.release) |p| bounds.contains(p) and self.window.hit_clip.contains(p) else true));
     if (activated) {
         if (check) |v| v.* = !v.*;
     }
@@ -1921,6 +2050,7 @@ pub fn reserve(self: *Context, opts: ReserveOptions) grid.Rect {
 }
 
 pub const Interaction = struct {
+    item: Item,
     rect: grid.Rect,
     focused: bool = false,
     hovered: bool = false,
@@ -1932,6 +2062,22 @@ pub const Interaction = struct {
     activated: bool = false,
     mouse_x: i32 = 0,
     mouse_y: i32 = 0,
+
+    pub fn shortcut(self: Interaction, key: Key) bool {
+        return self.item.shortcut(key);
+    }
+
+    pub fn mousePress(self: Interaction) ?grid.Point {
+        return self.item.mousePress();
+    }
+
+    pub fn rightClick(self: Interaction) ?grid.Point {
+        return self.item.rightClick();
+    }
+
+    pub fn contextRequest(self: Interaction) ?grid.Point {
+        return self.item.contextRequest();
+    }
 };
 
 /// Reserve a focusable item without painting it. Mouse offsets are relative to
@@ -1941,13 +2087,14 @@ pub const Interaction = struct {
 pub fn invisibleButton(self: *Context, name: []const u8, opts: ReserveOptions) Interaction {
     const rect = self.reserve(opts);
     const id = self.getId(.{ .str = name });
-    if (self.register(id, rect, .none) != .visible or !self.active()) return .{ .rect = rect };
+    if (self.register(id, rect, .none) != .visible or !self.active()) return .{ .item = self.lastItem(), .rect = rect };
 
     const held = self.route.held == id;
     const event = self.transition;
     const pointer = self.route.pointer;
     const inside = if (pointer) |p| rect.contains(p) and self.window.hit_clip.contains(p) else false;
     return .{
+        .item = self.lastItem(),
         .rect = rect,
         .focused = self.route.focused == id,
         .hovered = inside,
