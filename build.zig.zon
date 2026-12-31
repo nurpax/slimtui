@@ -1,6 +1,6 @@
 .{
     .name = .slimtui,
-    .version = "0.0.1",
+    .version = "0.0.3",
     .minimum_zig_version = "0.17.1",
     .paths = .{ "build.zig", "build.zig.zon", "src", "include", "examples", "README.md", "DEVELOPMENT.md", "docs", "LICENSE" },
     .fingerprint = 0x576a74c8b680b78b,
