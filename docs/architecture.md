@@ -140,6 +140,50 @@ The focused slider gets Left even though the page checks it first. Enter
 and Space still set `item.activated`. See the [Python sliders](../examples/colors.py)
 for the same pattern with `item.shortcut(Key.left)`.
 
+## Editing text
+
+Hold Shift with Left, Right, Home or End to select text. Multiline fields
+also support Shift+Up and Shift+Down. Up and Down remember the preferred
+column across short rows. Home and End move within the visible wrapped row.
+Typing or pasting replaces the selection. Backspace and Delete remove it.
+Selected text uses `input_selection`, including a highlighted cell for a
+selected newline. Copy preserves explicit line breaks and omits visual wraps.
+
+Both editors share these configurable bindings.
+
+| Action | Default | Effect |
+| --- | --- | --- |
+| `copy` | Ctrl+C | Copy the selection. Set `quit_on_ctrl_c` to false first. |
+| `cut` | Ctrl+X | Copy the selection and remove it after a successful write. |
+| `word_left`, `word_right` | Ctrl+Left, Ctrl+Right | Move to the previous word start or next word end. |
+| `select_word_left`, `select_word_right` | Ctrl+Shift+Left, Ctrl+Shift+Right | Extend the selection to the same boundaries. |
+| `delete_word_left`, `delete_word_right` | Ctrl+Backspace, Ctrl+Delete | Delete the selection or skip adjacent whitespace and delete one word or punctuation run. |
+| `line_start`, `line_end` | Ctrl+A, Ctrl+E | Move to the start or end of the logical line, across soft wraps. |
+| `delete_to_start`, `delete_to_end` | Ctrl+U, Ctrl+K | Delete the selection or delete to that logical line boundary. |
+
+Use distinct shortcuts. The first matching action in the table wins.
+Bindings take effect at the start of the next frame. An application can
+release a shortcut for its own use or assign another key.
+
+```zig
+ctx.quit_on_ctrl_c = false;
+ctx.edit_bindings.delete_to_start = null;
+ctx.edit_bindings.delete_word_left = .ctrl('w');
+```
+
+```python
+tui.quit_on_ctrl_c = False
+tui.set_edit_binding("delete_to_start", None)
+tui.set_edit_binding("delete_word_left", Key.ctrl("w"))
+```
+
+Copy and cut do nothing without a selection. On a missing clipboard or a
+failed write, Zig returns `clipboard_error` in the edit result and Python
+raises an exception. The terminal decides whether to accept OSC 52 writes.
+A successful write cannot confirm that the system clipboard changed.
+Headless Python tests can pass `clipboard=copies.append` to `frame` or `replay`.
+The [chat example](../examples/chat.py) uses Ctrl+C to copy and Ctrl+Q to quit.
+
 ## Layout, windows and custom controls
 
 Geometry uses signed terminal cells. Use `ctx.setCursorScreenPos(x, y)` for

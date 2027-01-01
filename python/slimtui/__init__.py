@@ -165,7 +165,6 @@ def alternate_screen() -> Iterator[None]:
 
 
 class Context(_native.Context):
-    _clipboard: Callable[[str], None] | None = None
     _redraw: Callable[[], None] | None = None
 
     def __init__(self) -> None:
@@ -244,9 +243,18 @@ class Context(_native.Context):
                 break
             events = ()
 
-    def copy_to_clipboard(self, text: str) -> None:
-        """Write during this action. Headless frames need a clipboard callable."""
-        self._copy_to_clipboard(text, self._clipboard)
+    def set_edit_binding(
+        self, action: Literal[
+            "copy", "cut", "word_left", "word_right", "select_word_left", "select_word_right",
+            "delete_word_left", "delete_word_right",
+            "line_start", "line_end", "delete_to_start", "delete_to_end",
+        ], key: Shortcut | None,
+    ) -> None:
+        """Assign a shortcut in both editors starting next frame. None disables it.
+
+        To use Ctrl+C for Copy in a terminal, set quit_on_ctrl_c to False.
+        """
+        self._set_edit_binding(action, key)
 
     @contextmanager
     def popup_context_item(
@@ -396,8 +404,7 @@ class Context(_native.Context):
         clipboard: Callable[[str], None] | None = None,
     ) -> Generator[Self]:
         """Draw once. Exceptions discard the draw and preserve the previous screen."""
-        self.begin_frame(fb, events, now_ns)
-        self._clipboard = clipboard
+        self.begin_frame(fb, events, now_ns, clipboard)
         try:
             yield self
         except BaseException:
@@ -405,8 +412,6 @@ class Context(_native.Context):
             raise
         else:
             self.end_frame(fb)
-        finally:
-            self._clipboard = None
 
     @contextmanager
     def disabled(self, condition: bool = True) -> Generator[None]:

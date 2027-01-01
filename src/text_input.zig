@@ -1,7 +1,10 @@
 const std = @import("std");
 const vx = @import("vaxis");
 const grid = @import("grid.zig");
-const Event = @import("Context.zig").Event;
+const Context = @import("Context.zig");
+const Event = Context.Event;
+const Key = Context.Key;
+const uucode = @import("uucode");
 const Allocator = std.mem.Allocator;
 const oom = grid.oom;
 
@@ -9,27 +12,74 @@ pub const Result = struct {
     value: []const u8,
     changed: bool,
     submitted: bool,
+    /// A failed clipboard write leaves the selection intact.
+    clipboard_error: ?anyerror = null,
 };
 
-const Key = @import("key.zig").Key;
+/// Optional shortcuts shared by single-line and multiline editors.
+/// Set a field to null to release that shortcut to the application.
+pub const EditBindings = struct {
+    copy: ?Key = .ctrl('c'),
+    cut: ?Key = .ctrl('x'),
+    word_left: ?Key = .ctrl(.left),
+    word_right: ?Key = .ctrl(.right),
+    select_word_left: ?Key = .shift(Key.ctrl(.left)),
+    select_word_right: ?Key = .shift(Key.ctrl(.right)),
+    delete_word_left: ?Key = .ctrl(.backspace),
+    delete_word_right: ?Key = .ctrl(.delete),
+    line_start: ?Key = .ctrl('a'),
+    line_end: ?Key = .ctrl('e'),
+    delete_to_start: ?Key = .ctrl('u'),
+    delete_to_end: ?Key = .ctrl('k'),
 
-fn newline(key: Key) bool {
-    return key == Key.shift(.enter) or
-        key == Key.alt(.enter) or key == Key.ctrl('j');
-}
+    fn action(self: *const EditBindings, event: Event, multiline: bool) ?Action {
+        const key = switch (event) {
+            .text, .paste => return .insert,
+            .key => |key| key,
+            else => return null,
+        };
+        inline for (@typeInfo(EditBindings).@"struct".field_names) |name| {
+            if (@field(self, name)) |binding| {
+                if (key.canonical() == binding.canonical()) return @field(Action, name);
+            }
+        }
+        return switch (key) {
+            .left, .right, .home, .end, Key.shift(.left), Key.shift(.right), Key.shift(.home), Key.shift(.end) => .move,
+            .up, .down, Key.shift(.up), Key.shift(.down) => if (multiline) .move else null,
+            .backspace => .backspace,
+            .delete => .delete,
+            .enter => .submit,
+            Key.shift(.enter), Key.alt(.enter), Key.ctrl('j') => if (multiline) .newline else null,
+            else => if (key.printable() != null) .insert else null,
+        };
+    }
 
-pub fn handles(event: Event, multiline: bool) bool {
-    return switch (event) {
-        .text, .paste => true,
-        .key => |key| switch (key) {
-            .left, .right, .home, .end, .backspace, .delete, .enter => true,
-            .up, .down => multiline,
-            Key.shift(.left), Key.shift(.right), Key.shift(.home), Key.shift(.end) => !multiline,
-            else => key.printable() != null or (multiline and newline(key)),
-        },
-        else => false,
-    };
-}
+    /// Internal only. Decide ownership before application shortcuts run.
+    pub fn handles(self: *const EditBindings, event: Event, multiline: bool) bool {
+        return self.action(event, multiline) != null;
+    }
+};
+
+const Action = enum {
+    insert,
+    newline,
+    submit,
+    move,
+    backspace,
+    delete,
+    copy,
+    cut,
+    word_left,
+    word_right,
+    select_word_left,
+    select_word_right,
+    delete_word_left,
+    delete_word_right,
+    line_start,
+    line_end,
+    delete_to_start,
+    delete_to_end,
+};
 
 // Byte offsets always fall on a grapheme boundary, even after external edits.
 fn boundary(text: []const u8, offset: usize) usize {
@@ -58,6 +108,7 @@ pub const Caret = struct {
     // A soft boundary can represent the end of one row or the start of the next.
     at_row_end: bool = false,
     preferred_column: ?usize = null,
+    top_row: usize = 0,
 
     pub fn stored(self: Caret, len: usize) Caret {
         var saved = self;
@@ -66,7 +117,65 @@ pub const Caret = struct {
     }
 };
 
-pub fn edit(arena: Allocator, value: []const u8, caret: *Caret, events: []const Event, limit: ?usize, layout: ?Layout) Result {
+const WordClass = enum { space, word, punctuation };
+
+fn wordClass(bytes: []const u8) WordClass {
+    const n = std.unicode.utf8ByteSequenceLength(bytes[0]) catch unreachable;
+    const cp = std.unicode.utf8Decode(bytes[0..n]) catch unreachable;
+    return switch (uucode.get(.general_category, cp)) {
+        .separator_space, .separator_line, .separator_paragraph, .other_control => .space,
+        .letter_uppercase,
+        .letter_lowercase,
+        .letter_titlecase,
+        .letter_modifier,
+        .letter_other,
+        .mark_nonspacing,
+        .mark_spacing_combining,
+        .mark_enclosing,
+        .number_decimal_digit,
+        .number_letter,
+        .number_other,
+        .punctuation_connector,
+        => .word,
+        else => .punctuation,
+    };
+}
+
+// Movement and deletion skip adjacent whitespace and one run of word or punctuation graphemes.
+fn wordLeft(text: []const u8) usize {
+    var it = vx.unicode.graphemeIterator(text);
+    var last: WordClass = .space;
+    var start: usize = 0;
+    while (it.next()) |g| {
+        const class = wordClass(g.bytes(text));
+        if (class != .space and class != last) start = g.start;
+        last = class;
+    }
+    return start;
+}
+
+fn wordRight(text: []const u8) usize {
+    var it = vx.unicode.graphemeIterator(text);
+    var last: WordClass = .space;
+    while (it.next()) |g| {
+        const class = wordClass(g.bytes(text));
+        if (last != .space and class != last) return g.start;
+        last = class;
+    }
+    return text.len;
+}
+
+fn lineStart(text: []const u8, pos: usize) usize {
+    return if (std.mem.findScalarLast(u8, text[0..pos], '\n')) |i| i + 1 else 0;
+}
+
+fn lineEnd(text: []const u8, pos: usize) usize {
+    return pos + (std.mem.findScalar(u8, text[pos..], '\n') orelse (text.len - pos));
+}
+
+/// Internal only.
+pub fn edit(ctx: *Context, value: []const u8, caret: *Caret, events: []const Event, limit: ?usize, layout: ?Layout) Result {
+    const arena = ctx.scratch.allocator();
     var text: std.ArrayList(u8) = .empty;
     if (layout != null) {
         appendNormalized(arena, &text, value, '\n') catch oom();
@@ -79,74 +188,113 @@ pub fn edit(arena: Allocator, value: []const u8, caret: *Caret, events: []const 
             grid.appendText(arena, &text, value, "?") catch oom();
         }
     }
-    var pos = boundary(text.items, caret.pos);
-    if (layout != null) {
-        caret.anchor = null;
-        caret.select_on_focus = false;
-    }
+    caret.pos = boundary(text.items, caret.pos);
+    if (layout != null) caret.select_on_focus = false;
     if (caret.anchor) |anchor| caret.anchor = boundary(text.items, anchor);
-    if (caret.anchor == pos) caret.anchor = null;
+    if (caret.anchor == caret.pos) caret.anchor = null;
     var submitted = false;
+    var clipboard_error: ?anyerror = null;
     for (events) |event| {
-        if (!event.is(.up) and !event.is(.down)) caret.preferred_column = null;
-        if (layout) |l| if (event == .key) switch (event.key) {
-            .home, .end, .up, .down => {
-                caret.pos = pos;
-                pos = move(arena, text.items, caret, l, event.key);
+        const action = ctx.frame_edit_bindings.action(event, layout != null) orelse continue;
+        const pos = caret.pos;
+        const anchor = caret.anchor orelse pos;
+        var start = @min(anchor, pos);
+        var end = @max(anchor, pos);
+        var buf: [4]u8 = undefined;
+        var bytes: []const u8 = "";
+        switch (action) {
+            .submit => {
+                submitted = true;
                 continue;
             },
-            else => {},
-        };
+            .move, .word_left, .word_right, .select_word_left, .select_word_right => {
+                moveCaret(arena, text.items, caret, layout, action, event.key);
+                continue;
+            },
+            .line_start, .line_end => {
+                caret.pos = if (action == .line_start) lineStart(text.items, pos) else lineEnd(text.items, pos);
+                caret.at_row_end = action == .line_end;
+                caret.preferred_column = null;
+                caret.anchor = null;
+                continue;
+            },
+            .copy, .cut => {
+                if (start == end) continue;
+                ctx.copyToClipboard(text.items[start..end]) catch |err| {
+                    clipboard_error = err;
+                    continue;
+                };
+                if (action == .copy) continue;
+            },
+            .newline => bytes = "\n",
+            .insert => {
+                bytes = switch (event) {
+                    .text => |s| grid.copyText(arena, s),
+                    .paste => |s| if (layout != null) multilineText(arena, s) else blk: {
+                        var paste: std.ArrayList(u8) = .empty;
+                        appendNormalized(arena, &paste, std.mem.trimEnd(u8, s, "\r\n"), ' ') catch oom();
+                        break :blk paste.items;
+                    },
+                    .key => |key| buf[0 .. std.unicode.utf8Encode(key.printable().?, &buf) catch unreachable],
+                    else => unreachable,
+                };
+                if (bytes.len == 0) continue;
+            },
+            else => if (start == end) {
+                switch (action) {
+                    .backspace => start = previous(text.items, pos),
+                    .delete => end = boundary(text.items, pos + 1),
+                    .delete_word_left => start = wordLeft(text.items[0..pos]),
+                    .delete_word_right => end = pos + wordRight(text.items[pos..]),
+                    .delete_to_start => start = lineStart(text.items, pos),
+                    .delete_to_end => end = lineEnd(text.items, pos),
+                    else => unreachable,
+                }
+                if (start == end) continue;
+            },
+        }
+        const removed = end - start;
+        if (limit) |max| if (bytes.len > max -| (text.items.len - removed)) continue;
+        text.replaceRange(arena, start, removed, bytes) catch oom();
+        caret.* = .{ .pos = boundary(text.items, start + bytes.len), .top_row = caret.top_row };
+    }
+    return .{
+        .value = text.items,
+        .changed = !std.mem.eql(u8, value, text.items),
+        .submitted = submitted,
+        .clipboard_error = clipboard_error,
+    };
+}
+
+fn moveCaret(arena: Allocator, text: []const u8, caret: *Caret, layout: ?Layout, action: Action, key: Key) void {
+    const base: Key = switch (action) {
+        .move => key.base(),
+        .word_left, .select_word_left => .left,
+        .word_right, .select_word_right => .right,
+        else => unreachable,
+    };
+    const extend = if (action == .move) key.modifiers().shift else action == .select_word_left or action == .select_word_right;
+    const pos = caret.pos;
+    const anchor = caret.anchor orelse pos;
+    if (base != .up and base != .down) caret.preferred_column = null;
+    if (layout != null and base != .left and base != .right) {
+        caret.pos = moveInRows(arena, text, caret, layout.?, base);
+    } else {
         caret.at_row_end = false;
-        const anchor = caret.anchor orelse pos;
-        const lo = @min(anchor, pos);
-        const hi = @max(anchor, pos);
-        var buf: [4]u8 = undefined;
-        const bytes = switch (event) {
-            .text => |s| grid.copyText(arena, s),
-            .paste => |s| if (layout != null) multilineText(arena, s) else blk: {
-                var paste: std.ArrayList(u8) = .empty;
-                appendNormalized(arena, &paste, std.mem.trimEnd(u8, s, "\r\n"), ' ') catch oom();
-                break :blk paste.items;
-            },
-            .key => |key| switch (key) {
-                .enter => {
-                    submitted = true;
-                    continue;
-                },
-                .home, .end, .left, .right, Key.shift(.home), Key.shift(.end), Key.shift(.left), Key.shift(.right) => {
-                    const extend = key.modifiers().shift;
-                    pos = switch (key.base()) {
-                        .home => 0,
-                        .end => text.items.len,
-                        .left => if (!extend and lo != hi) lo else previous(text.items, pos),
-                        .right => if (!extend and lo != hi) hi else boundary(text.items, pos + 1),
-                        else => unreachable,
-                    };
-                    caret.anchor = if (extend and anchor != pos) anchor else null;
-                    continue;
-                },
-                .backspace, .delete => {
-                    const start = if (lo == hi and key == .backspace) previous(text.items, pos) else lo;
-                    const end = if (lo == hi and key == .delete) boundary(text.items, pos + 1) else hi;
-                    caret.anchor = null;
-                    text.replaceRange(arena, start, end - start, "") catch oom();
-                    pos = boundary(text.items, start);
-                    continue;
-                },
-                else => if (newline(key)) "\n" else buf[0 .. std.unicode.utf8Encode(key.printable().?, &buf) catch unreachable],
-            },
+        if (!extend and anchor != pos and (base == .left or base == .right)) {
+            caret.pos = if (base == .left) @min(pos, anchor) else @max(pos, anchor);
+            caret.anchor = null;
+            return;
+        }
+        caret.pos = switch (base) {
+            .home => 0,
+            .end => text.len,
+            .left => if (action == .move) previous(text, pos) else wordLeft(text[0..pos]),
+            .right => if (action == .move) boundary(text, pos + 1) else pos + wordRight(text[pos..]),
             else => unreachable,
         };
-        if (bytes.len == 0) continue;
-        const removed = hi - lo;
-        if (limit) |max| if (bytes.len > max -| (text.items.len - removed)) continue;
-        text.replaceRange(arena, lo, removed, bytes) catch oom();
-        caret.anchor = null;
-        pos = boundary(text.items, lo + bytes.len);
     }
-    caret.pos = pos;
-    return .{ .value = text.items, .changed = !std.mem.eql(u8, value, text.items), .submitted = submitted };
+    caret.anchor = if (extend and anchor != caret.pos) anchor else null;
 }
 
 pub const View = struct {
@@ -320,7 +468,7 @@ pub fn rowAt(text: []const u8, rows: []const []const u8, caret: Caret) usize {
 
 pub const Layout = struct { width: usize, method: grid.WidthMethod };
 
-fn move(arena: Allocator, text: []const u8, caret: *Caret, layout: Layout, event: Key) usize {
+fn moveInRows(arena: Allocator, text: []const u8, caret: *Caret, layout: Layout, event: Key) usize {
     const rows = wrap(arena, text, layout.width, layout.method);
     const pos = caret.pos;
     const i = rowAt(text, rows, caret.*);

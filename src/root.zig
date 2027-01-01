@@ -21,6 +21,7 @@ pub const Key = Context.Key;
 pub const Item = Context.Item;
 pub const Modifiers = @import("key.zig").Modifiers;
 pub const InputTextResult = Context.InputTextResult;
+pub const EditBindings = @import("text_input.zig").EditBindings;
 pub const EditResult = Context.EditResult;
 pub const TextBufferView = @import("text_buffer.zig").TextBufferView;
 pub const FixedTextBuffer = @import("text_buffer.zig").FixedTextBuffer;

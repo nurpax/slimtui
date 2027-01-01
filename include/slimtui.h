@@ -56,8 +56,11 @@ const char *st_session_end(StSession *, StContext *);
 /* Copy before the next session operation. Pass reset=true before teardown. */
 const char *st_session_output(StSession *, bool reset, size_t *len);
 
-/* Submit events once. The context copies them and borrows no framebuffer. */
-bool st_begin_frame(StContext *, const StFramebuffer *, const StEvent *, size_t count, uint64_t now_ns);
+/* The callback consumes the bytes during the call. Return false on failure. */
+typedef bool (*StClipboardWrite)(void *, const char *, size_t);
+/* Copy events and borrow the optional clipboard host until the frame ends. */
+bool st_begin_frame(StContext *, const StFramebuffer *, const StEvent *, size_t count, uint64_t now_ns,
+                    void *host, StClipboardWrite write);
 bool st_in_frame(const StContext *);
 void st_abort_frame(StContext *);
 /* NULL on success, otherwise a static error message. */
@@ -70,8 +73,9 @@ uint64_t st_now_ns(const StContext *);
 bool st_next_wake(const StContext *, uint64_t *deadline_ns);
 void st_wake_at(StContext *, uint64_t deadline_ns);
 void st_wake_after(StContext *, uint64_t delay_ns);
-/* Hosted frames only. Returns NULL on success or a static error message. */
+/* Returns NULL on success or a static error message. */
 const char *st_copy_to_clipboard(StContext *, const char *text);
+bool st_set_edit_binding(StContext *, const char *action, StKey key);
 bool st_quit_on_ctrl_c(const StContext *);
 void st_set_quit_on_ctrl_c(StContext *, bool enabled);
 void st_request_quit(StContext *);
@@ -102,6 +106,7 @@ typedef struct {
     const char *value;
     size_t value_len;
     bool changed, submitted;
+    const char *clipboard_error;
 } StInputTextResult;
 StInputTextResult st_input_text_multiline(StContext *, const char *name, const char *value, StRect);
 typedef struct { const char *data; size_t len; } StLine;

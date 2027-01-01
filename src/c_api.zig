@@ -69,12 +69,27 @@ const Event = extern struct {
     }
 };
 
-export fn st_begin_frame(ctx: *Context, fb: *const Framebuffer, events: ?[*]const Event, count: usize, now: u64) bool {
+const ClipboardWrite = *const fn (*anyopaque, [*]const u8, usize) callconv(.c) bool;
+const ClipboardHost = struct {
+    host: *anyopaque,
+    write: ClipboardWrite,
+
+    pub fn copyToClipboard(self: *ClipboardHost, bytes: []const u8) !void {
+        if (!self.write(self.host, bytes.ptr, bytes.len)) return error.ClipboardWriteFailed;
+    }
+};
+
+export fn st_begin_frame(ctx: *Context, fb: *const Framebuffer, events: ?[*]const Event, count: usize, now: u64, host: *anyopaque, write: ?ClipboardWrite) bool {
     if (ctx.in_frame or (count != 0 and events == null)) return false;
     const decoded = gpa.alloc(tui.Event, count) catch oom();
     defer gpa.free(decoded);
     for (decoded, 0..) |*event, i| event.* = events.?[i].decode() orelse return false;
     ctx.beginFrame(.{ .size = fb.size(), .events = decoded, .now = now });
+    if (write) |callback| {
+        const sink = ctx.scratch.allocator().create(ClipboardHost) catch oom();
+        sink.* = .{ .host = host, .write = callback };
+        ctx.clipboard = tui.Clipboard.init(sink);
+    }
     return true;
 }
 export fn st_in_frame(ctx: *const Context) bool {
@@ -135,11 +150,23 @@ export fn st_wake_after(ctx: *Context, delay: u64) void {
 }
 export fn st_copy_to_clipboard(ctx: *Context, text: [*:0]const u8) ?[*:0]const u8 {
     if (!ctx.in_frame) return "no active frame";
-    ctx.copyToClipboard(std.mem.span(text)) catch |err| return switch (err) {
+    ctx.copyToClipboard(std.mem.span(text)) catch |err| return clipboardError(err);
+    return null;
+}
+fn clipboardError(err: anyerror) [*:0]const u8 {
+    return switch (err) {
         error.ClipboardUnavailable => "no clipboard for this frame",
         else => "clipboard write failed",
     };
-    return null;
+}
+export fn st_set_edit_binding(ctx: *Context, action: [*:0]const u8, bits: u32) bool {
+    inline for (@typeInfo(tui.EditBindings).@"struct".field_names) |name| {
+        if (std.mem.eql(u8, std.mem.span(action), name)) {
+            @field(ctx.edit_bindings, name) = if (bits == 0) null else tui.Key.decode(bits) orelse return false;
+            return true;
+        }
+    }
+    return false;
 }
 export fn st_quit_on_ctrl_c(ctx: *const Context) bool {
     return ctx.quit_on_ctrl_c;
@@ -245,6 +272,17 @@ const InputTextResult = extern struct {
     value_len: usize,
     changed: bool,
     submitted: bool,
+    clipboard_error: ?[*:0]const u8,
+
+    fn from(result: tui.InputTextResult) InputTextResult {
+        return .{
+            .value = if (result.value.len == 0) "" else result.value.ptr,
+            .value_len = result.value.len,
+            .changed = result.changed,
+            .submitted = result.submitted,
+            .clipboard_error = if (result.clipboard_error) |err| clipboardError(err) else null,
+        };
+    }
 };
 const InputOptions = extern struct {
     id: ControlId,
@@ -263,7 +301,7 @@ export fn st_input_text_ex(ctx: *Context, label: [*:0]const u8, value: [*:0]cons
         .select_all_on_focus = opts.select_all_on_focus,
         .select_all = opts.select_all,
     });
-    return .{ .value = if (result.value.len == 0) "" else result.value.ptr, .value_len = result.value.len, .changed = result.changed, .submitted = result.submitted };
+    return .from(result);
 }
 
 export fn st_rect_inset_rows(area: Rect, top: i32, bottom: i32) Rect {
@@ -996,7 +1034,7 @@ export fn st_session_output(session: *Session, reset: bool, len: *usize) ?[*]con
 
 export fn st_input_text_multiline(ctx: *Context, name: [*:0]const u8, value: [*:0]const u8, area: Rect) InputTextResult {
     const result = ctx.inputTextMultiline(std.mem.span(name), std.mem.span(value), area.rect());
-    return .{ .value = if (result.value.len == 0) "" else result.value.ptr, .value_len = result.value.len, .changed = result.changed, .submitted = result.submitted };
+    return .from(result);
 }
 const Line = extern struct { data: [*]const u8, len: usize };
 export fn st_wrap_text(ctx: *Context, text: [*:0]const u8, width: i32, count: *usize) [*]const Line {

@@ -121,6 +121,8 @@ class ChatPane:
             start = end
 
     def draw(self, tui: slimtui.Context, area: Rect) -> None:
+        if tui.global_shortcut(Key.ctrl("q")):
+            tui.request_quit()
         if not area.height or not area.width:
             return
         if self.busy and tui.shortcut(Key.escape):
@@ -150,7 +152,7 @@ class ChatPane:
             keys, state = bar.split_at_column(max(0, bar.width - len(status) - 2))
             hints = f" {action}"
             newline = "Shift+Enter/Ctrl+J Newline" if bar.width >= 90 else "Ctrl+J Newline"
-            for hint in (newline, "PgUp/PgDn Scroll", "Ctrl+C Quit"):
+            for hint in ("Ctrl+Q Quit", "Ctrl+C Copy", "Ctrl+X Cut", newline, "PgUp/PgDn Scroll"):
                 if len(hints) + 3 + len(hint) <= keys.width:
                     hints += "   " + hint
             tui.line(keys, 0, hints, BAR)
@@ -159,6 +161,7 @@ class ChatPane:
 
 async def main() -> None:
     tui = slimtui.Context()
+    tui.quit_on_ctrl_c = False
     pane = ChatPane()
     async with asyncio.TaskGroup() as tasks:
         worker = tasks.create_task(pane.serve(tui))

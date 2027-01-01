@@ -4,7 +4,9 @@
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 #include <nanobind/stl/variant.h>
+#include <exception>
 #include <memory>
+#include <utility>
 #include <stdexcept>
 #include <string_view>
 #include <string>
@@ -319,11 +321,15 @@ struct Context {
     StContext *ctx = frame->ctx;
     std::shared_ptr<StyleData> style;
     uint64_t applied_revision = 0;
+    nb::object clipboard;
+    std::exception_ptr clipboard_error;
+    bool writing_clipboard = false;
 
     explicit Context(const Style &theme) : style(theme.data) {}
     Context(const Context &) = delete;
 
     StContext *active() {
+        if (writing_clipboard) throw std::runtime_error("cannot reenter a frame from its clipboard callback");
         if (!st_in_frame(ctx)) throw std::runtime_error("no active frame");
         // Apply pending style edits together before the next context operation.
         if (applied_revision != style->revision) {
@@ -333,19 +339,47 @@ struct Context {
         return ctx;
     }
 
-    void begin_frame(const Framebuffer &fb, const std::vector<Event> &input, uint64_t now) {
+    // Keep Python exceptions on this side of the C ABI.
+    static bool write_clipboard(void *host, const char *bytes, size_t len) noexcept {
+        auto &c = *static_cast<Context *>(host);
+        if (c.clipboard_error) return false;
+        c.writing_clipboard = true;
+        try {
+            c.clipboard(nb::str(bytes, len));
+        } catch (...) {
+            c.clipboard_error = std::current_exception();
+        }
+        c.writing_clipboard = false;
+        return !c.clipboard_error;
+    }
+
+    void check_clipboard(const char *error) {
+        if (clipboard_error) std::rethrow_exception(std::exchange(clipboard_error, nullptr));
+        if (error) throw std::runtime_error(error);
+    }
+
+    auto input_result(const StInputTextResult &r) {
+        check_clipboard(r.clipboard_error);
+        return std::tuple{nb::str(r.value, r.value_len), r.changed, r.submitted};
+    }
+
+    void begin_frame(const Framebuffer &fb, const std::vector<Event> &input, uint64_t now, nb::object capture) {
         std::vector<StEvent> events;
         events.reserve(input.size());
         for (const Event &e : input)
             events.push_back({e.kind, e.x, e.y, e.bytes.c_str(), e.lines, e.key});
-        if (!st_begin_frame(ctx, fb.fb, events.data(), events.size(), now))
+        if (!st_begin_frame(ctx, fb.fb, events.data(), events.size(), now, this,
+                            capture.is_none() ? nullptr : write_clipboard))
             throw std::runtime_error("frame already active or invalid event");
+        clipboard = std::move(capture);
         ++frame->generation;
     }
 
     void end_frame(Framebuffer &fb) {
         if (host) throw std::runtime_error("use the active terminal session to end this frame");
-        if (const char *message = st_end_frame(active(), fb.fb)) throw ScopeError(message);
+        const char *message = st_end_frame(active(), fb.fb);
+        clipboard.reset();
+        if (message) throw ScopeError(message);
     }
 
     auto list(nb::str name, StRect area, const std::vector<ListRow> &rows,
@@ -716,9 +750,9 @@ NB_MODULE(_native, m) {
 
     nb::class_<Context>(m, "Context")
         .def(nb::init<const Style &>(), "style"_a)
-        .def("begin_frame", &Context::begin_frame, "fb"_a, "events"_a = nb::tuple(), "now_ns"_a = 0)
+        .def("begin_frame", &Context::begin_frame, "fb"_a, "events"_a = nb::tuple(), "now_ns"_a = 0, "clipboard"_a = nb::none())
         .def("end_frame", &Context::end_frame, "fb"_a)
-        .def("abort_frame", [](Context &c) { st_abort_frame(c.active()); c.host.reset(); })
+        .def("abort_frame", [](Context &c) { st_abort_frame(c.active()); c.host.reset(); c.clipboard.reset(); })
         .def("had_input", [](Context &c) { return st_had_input(c.ctx); })
         .def("has_pending_input", [](Context &c) { return st_has_pending_input(c.ctx); })
         .def("frame_pending", [](Context &c) { return st_frame_pending(c.ctx); })
@@ -801,12 +835,13 @@ NB_MODULE(_native, m) {
         .def("set_cursor_pos", [](Context &c, int32_t x, int32_t y) {
             st_set_cursor_pos(c.active(), x, y);
         }, "x"_a, "y"_a)
-        .def("_copy_to_clipboard", [](Context &c, nb::str text, nb::object capture) {
-            auto ctx = c.active();
-            const auto *bytes = utf8(text);
-            if (!capture.is_none()) capture(text);
-            else if (auto error = st_copy_to_clipboard(ctx, bytes)) throw std::runtime_error(error);
-        }, "text"_a, "capture"_a.none())
+        .def("copy_to_clipboard", [](Context &c, nb::str text) {
+            c.check_clipboard(st_copy_to_clipboard(c.active(), utf8(text)));
+        }, "text"_a, "Write immediately. Headless frames need a clipboard callable.")
+        .def("_set_edit_binding", [](Context &c, nb::str action, const Shortcut *key) {
+            if (!st_set_edit_binding(c.ctx, utf8(action), key ? key->key : 0))
+                throw nb::value_error("unknown edit action");
+        }, "action"_a, "key"_a.none())
         .def("open_popup_at", [](Context &c, nb::str name, Point pos) {
             st_open_popup_at(c.active(), utf8(name), {std::get<0>(pos), std::get<1>(pos)});
         }, "name"_a, "pos"_a)
@@ -961,7 +996,7 @@ NB_MODULE(_native, m) {
         }, "text"_a, "width"_a)
         .def("_input_text_multiline", [](Context &c, nb::str name, nb::str value, StRect area) {
             auto r = st_input_text_multiline(c.active(), utf8(name), utf8(value), area);
-            return std::tuple{nb::str(r.value, r.value_len), r.changed, r.submitted};
+            return c.input_result(r);
         }, "name"_a, "value"_a, "area"_a)
         .def("_input_text", [](Context &c, nb::str label, nb::str value, int32_t width,
                                std::optional<size_t> limit, const StRect *area,
@@ -969,7 +1004,7 @@ NB_MODULE(_native, m) {
             StInputOptions opts{control_id(id), area, limit ? &*limit : nullptr, width,
                                 select_all_on_focus, select_all};
             auto result = st_input_text_ex(c.active(), utf8(label), utf8(value), opts);
-            return std::tuple{nb::str(result.value, result.value_len), result.changed, result.submitted};
+            return c.input_result(result);
         }, "label"_a, "value"_a, "width"_a, "max_bytes"_a, "area"_a.none(),
            "select_all_on_focus"_a, "select_all"_a, "id"_a.none())
         .def("_checkbox", [](Context &c, const TextLike &text, bool value, const ControlId &id, const Shortcut *shortcut) {

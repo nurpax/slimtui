@@ -25,7 +25,7 @@ pub const Options = struct { id: ?IdKey = null, shortcut: ?Key = null };
 pub const InputOptions = struct { id: ?IdKey = null, area: ?grid.Rect = null, width: i32 = 16, max_bytes: ?usize = null, select_all_on_focus: bool = true, select_all: bool = false };
 pub const InputTextResult = field.Result;
 pub const FixedInputOptions = struct { id: ?IdKey = null, area: ?grid.Rect = null, width: i32 = 16, select_all_on_focus: bool = true, select_all: bool = false };
-pub const EditResult = struct { changed: bool, submitted: bool };
+pub const EditResult = struct { changed: bool, submitted: bool, clipboard_error: ?anyerror = null };
 const TextBufferView = @import("text_buffer.zig").TextBufferView;
 pub const Event = union(enum) {
     key: Key,
@@ -99,7 +99,7 @@ pub const Style = struct {
     input: grid.CellStyle = .{ .fg = .{ .index = 252 }, .bg = .{ .index = 235 } },
     input_focused: grid.CellStyle = .{ .fg = .{ .index = 255 }, .bg = .{ .index = 238 }, .bold = false },
     input_caret: grid.CellStyle = .{ .fg = .{ .index = 234 }, .bg = .{ .index = 117 } },
-    /// Style for selected text in single-line input fields.
+    /// Style for selected text in single-line and multiline fields.
     input_selection: grid.CellStyle = .{ .fg = .{ .index = 255 }, .bg = .{ .index = 25 } },
     input_disabled: grid.CellStyle = .{ .fg = .{ .index = 252 }, .bg = .{ .index = 235 }, .dim = true },
     text: grid.CellStyle = .{},
@@ -278,6 +278,9 @@ width_method: grid.WidthMethod = .unicode,
 size: grid.Size = .{ .width = 0, .height = 0 },
 /// Terminal runners quit on Ctrl+C by default. Set to false to route it as a shortcut.
 quit_on_ctrl_c: bool = true,
+/// Changes take effect at the next beginFrame.
+edit_bindings: field.EditBindings = .{},
+frame_edit_bindings: field.EditBindings = .{},
 quit: bool = false,
 in_frame: bool = false,
 started: bool = false,
@@ -496,6 +499,7 @@ pub fn beginFrame(self: *Context, input: FrameInput) void {
     // Release consumed payloads only after the previous draw has finished.
     self.edit_target = null;
     self.edits = &.{};
+    self.frame_edit_bindings = self.edit_bindings;
     self.unclaimed = null;
     self.navigation = null;
     self.arrow_target = null;
@@ -524,14 +528,14 @@ pub fn beginFrame(self: *Context, input: FrameInput) void {
         const first = self.queue.items[self.head];
         if (first != .mouse_down and first != .mouse_up) self.route.last_click = null;
         // Resolve ownership before any shortcut can run, even if drawn first.
-        if (field.handles(first, true) or field.handles(first, false)) {
+        if (self.frame_edit_bindings.handles(first, true)) {
             for (self.keyboard_targets) |target| {
-                if (target.id != self.route.focused or target.field_kind == .none or !field.handles(first, target.field_kind == .multiline)) continue;
+                if (target.id != self.route.focused or target.field_kind == .none or !self.frame_edit_bindings.handles(first, target.field_kind == .multiline)) continue;
                 self.edit_target = target.id;
                 const start = self.head;
                 while (self.hasPendingInput()) {
                     const e = self.queue.items[self.head];
-                    if (!field.handles(e, target.field_kind == .multiline)) break;
+                    if (!self.frame_edit_bindings.handles(e, target.field_kind == .multiline)) break;
                     self.head += 1;
                     if (e.is(.enter)) break;
                 }
@@ -1788,7 +1792,7 @@ pub fn inputTextInto(self: *Context, label: []const u8, buffer: TextBufferView, 
         .select_all = opts.select_all,
     });
     if (result.changed) buffer.set(result.value) catch unreachable;
-    return .{ .changed = result.changed, .submitted = result.submitted };
+    return .{ .changed = result.changed, .submitted = result.submitted, .clipboard_error = result.clipboard_error };
 }
 
 /// Copy value before the next beginFrame if it needs to persist.
@@ -1828,7 +1832,7 @@ pub fn inputTextEx(self: *Context, label: []const u8, value: []const u8, opts: I
     if ((focused and opts.select_all) or (opts.select_all_on_focus and (caret.select_on_focus or arrow)))
         caret = .{ .anchor = 0 };
     caret.select_on_focus = false;
-    const result = field.edit(arena, value, &caret, if (self.active() and eligible and self.edit_target == id) self.edits else &.{}, opts.max_bytes, null);
+    const result = field.edit(self, value, &caret, if (self.active() and eligible and self.edit_target == id) self.edits else &.{}, opts.max_bytes, null);
     const edit_area = bounds.insetColumns(prefix_width, 0);
     const width = edit_area.columns();
     if (focused) {
@@ -1893,12 +1897,16 @@ pub fn inputTextMultiline(self: *Context, name: []const u8, value: []const u8, a
     // Leave one cell for the insertion point at the end of a full row.
     const width: usize = @max(1, area.columns() -| 1);
     const edits = if (eligible and self.active() and self.edit_target == id) self.edits else &.{};
-    const result = field.edit(arena, value, &caret, edits, null, .{ .width = width, .method = self.width_method });
-    if (focused) self.route.caret = caret.stored(result.value.len);
+    const result = field.edit(self, value, &caret, edits, null, .{ .width = width, .method = self.width_method });
+    defer if (focused) {
+        self.route.caret = caret.stored(result.value.len);
+    };
     if (area.width <= 0 or area.height <= 0) return result;
     const rows = field.wrap(arena, result.value, width, self.width_method);
     const current_row = field.rowAt(result.value, rows, caret);
-    const top = (current_row + 1) -| area.rows();
+    // Keep the viewport steady while the moving end of a selection is visible.
+    const top = std.math.clamp(caret.top_row, (current_row + 1) -| area.rows(), @min(current_row, rows.len -| area.rows()));
+    caret.top_row = top;
     const style = if (self.disabled) self.style.input_disabled else if (focused) self.style.input_focused else self.style.input;
     const old = self.window.list.clip;
     defer self.window.list.clip = old;
@@ -1909,7 +1917,24 @@ pub fn inputTextMultiline(self: *Context, name: []const u8, value: []const u8, a
     for (first..first + visible.rows()) |i| {
         const row = if (top + i < rows.len) rows[top + i] else "";
         self.line(area, i, row, style);
-        if (focused and top + i == current_row) {
+        if (focused and caret.anchor != null and top + i < rows.len) {
+            const start = field.rowOffset(result.value, row);
+            const end = start + row.len;
+            const lo = @min(caret.pos, caret.anchor.?);
+            const hi = @max(caret.pos, caret.anchor.?);
+            const row_offset: i32 = @intCast(i);
+            const y = area.y +| row_offset;
+            if (lo < end and hi > start) {
+                const left = @max(start, lo);
+                const x: i32 = @intCast(grid.width(result.value[start..left], self.width_method));
+                self.window.list.record(.{ .x = area.x +| x, .y = y }, result.value[left..@min(end, hi)], self.style.input_selection);
+            }
+            // Show a selected newline or omitted wrap space in the spare cell.
+            if (lo <= end and end < hi and top + i + 1 < rows.len and field.rowOffset(result.value, rows[top + i + 1]) > end) {
+                const x: i32 = @intCast(grid.width(row, self.width_method));
+                self.window.list.record(.{ .x = area.x +| x, .y = y }, " ", self.style.input_selection);
+            }
+        } else if (focused and top + i == current_row) {
             const v = field.view(row, caret.pos - field.rowOffset(result.value, row), area.columns(), self.width_method);
             const row_offset: i32 = @intCast(i);
             self.window.list.record(.{ .x = area.x +| v.caret_x, .y = area.y +| row_offset }, v.caret_text, self.style.input_caret);

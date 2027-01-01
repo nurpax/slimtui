@@ -557,6 +557,8 @@ def test_nested_divider_movement_and_validation():
 
 def test_packed_shortcuts_use_the_same_stroke_for_injection_buttons_and_routing():
     ctx, fb = Context(), Framebuffer(40, 5)
+    # Let the button claim Ctrl+Left while the query has focus.
+    ctx.set_edit_binding("word_left", None)
     with ctx.frame(fb):
         ctx.input_text("Query", "")
     cases = [

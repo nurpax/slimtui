@@ -296,7 +296,11 @@ def test_chat_stream_and_multiline_prompt():
         screen.until(b"draft")
         screen.send(b"\x1b")
         screen.until(b"Interrupted")
-        screen.send(b"\x03")
+        screen.send(b"\x1b[1;2H\x03")
+        screen.until(b"\x1b]52;c;ZHJhZnQ=\x1b\\")  # draft
+        screen.send(b"\x18")
+        screen.until(b"\x1b]52;c;ZHJhZnQ=\x1b\\")
+        screen.send(b"\x11")
         assert b"\x1b[<u" in screen.until(b"\x1b[?1049l")
 
 

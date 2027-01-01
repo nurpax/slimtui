@@ -10,6 +10,8 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
         .imports = &.{.{ .name = "vaxis", .module = vaxis.module("vaxis") }},
     });
+    // Reuse the Unicode tables already compiled for Vaxis.
+    tui.addImport("uucode", vaxis.module("vaxis").import_table.get("uucode").?);
     const lib = b.addLibrary(.{
         .name = "slimtui",
         .linkage = .static,

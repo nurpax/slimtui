@@ -3117,3 +3117,130 @@ test "mouse places caret at a visible grapheme with or without prior focus" {
         }
     }
 }
+
+test "multiline selection paints graphemes, omitted spaces and explicit line breaks" {
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 5, 5);
+    defer fb.deinit();
+    const value = "abcde 猫\n\né";
+    // Rows: abcd / e 猫 / empty / é. The first wrap shares a byte boundary.
+    const selected = ctx.style.input_selection.bg.?;
+    for ([_][]const ui.Event{ &.{}, &.{.press(.shift(.up))}, &.{.press(.shift(.up))}, &.{.press(.shift(.up))}, &.{} }, 0..) |events, step| {
+        ctx.beginFrame(.{ .size = fb.size(), .events = events });
+        const r = ctx.inputTextMultiline("prompt", value, ctx.contentRect());
+        try t.expect(!r.changed);
+        try ctx.endFrame(&fb);
+        if (step == 0) continue;
+        try t.expectEqual(selected, fb.cell(0, 3).?.style.bg);
+        try t.expectEqual(selected, fb.cell(0, 2).?.style.bg);
+        if (step < 2) continue;
+        try t.expectEqual(selected, fb.cell(2, 1).?.style.bg);
+        try t.expectEqual(selected, fb.cell(4, 1).?.style.bg);
+        if (step < 3) continue;
+        try t.expectEqual(ctx.style.input_focused.bg.?, fb.cell(0, 0).?.style.bg);
+        try t.expectEqual(selected, fb.cell(1, 0).?.style.bg);
+        try t.expectEqual(ctx.style.input_focused.bg.?, fb.cell(4, 0).?.style.bg);
+    }
+    ctx.beginFrame(.{ .size = fb.size(), .events = &.{.{ .paste = "x\r\ny" }} });
+    const replaced = ctx.inputTextMultiline("prompt", value, ctx.contentRect());
+    try t.expectEqualStrings("ax\ny", replaced.value);
+    try ctx.endFrame(&fb);
+}
+
+test "selection across a full row includes the wrap separator in clipboard text" {
+    const Sink = struct {
+        count: usize = 0,
+        pub fn copyToClipboard(self: *@This(), bytes: []const u8) !void {
+            try t.expectEqualStrings(" cat", bytes);
+            self.count += 1;
+        }
+    };
+    var sink = Sink{};
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    ctx.quit_on_ctrl_c = false;
+    var fb: ui.Framebuffer = try .init(a, 5, 2);
+    defer fb.deinit();
+    for ([_][]const ui.Event{ &.{}, &.{ .press(.shift(.home)), .press(.shift(.left)), .press(.ctrl('c')) }, &.{.press(.ctrl('x'))} }, 0..) |events, step| {
+        ctx.beginFrame(.{ .size = fb.size(), .events = events, .clipboard = .init(&sink) });
+        const result = ctx.inputTextMultiline("prompt", "test cat", ctx.contentRect());
+        try t.expectEqualStrings(if (step == 2) "test" else "test cat", result.value);
+        try t.expectEqual(null, result.clipboard_error);
+        try ctx.endFrame(&fb);
+        try t.expectEqual(step, sink.count);
+        if (step == 1) try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(4, 0).?.style.bg);
+    }
+}
+
+test "failed cut preserves the selection and fixed buffer" {
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 20, 2);
+    defer fb.deinit();
+    var buf: ui.FixedTextBuffer(12) = .{};
+    try buf.set("猫é");
+    ctx.beginFrame(.{ .size = fb.size() });
+    _ = ctx.inputTextInto("##q", buf.view(), .{});
+    try ctx.endFrame(&fb);
+    ctx.beginFrame(.{ .size = fb.size(), .events = &.{ .press(.shift(.left)), .press(.ctrl('x')) } });
+    const r = ctx.inputTextInto("##q", buf.view(), .{});
+    try t.expectEqual(error.ClipboardUnavailable, r.clipboard_error.?);
+    try t.expect(!r.changed);
+    try t.expectEqualStrings("猫é", buf.slice());
+    try ctx.endFrame(&fb);
+    ctx.beginFrame(.{ .size = fb.size(), .events = &.{.press(.delete)} });
+    _ = ctx.inputTextInto("##q", buf.view(), .{});
+    try t.expectEqualStrings("猫", buf.slice());
+    try ctx.endFrame(&fb);
+}
+
+test "hosted input decodes modified delete keys and copies a selection via OSC 52" {
+    var session: ui.HostedTerminal = undefined;
+    try session.init(a);
+    defer session.deinit();
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    ctx.quit_on_ctrl_c = false;
+    try session.begin(&ctx, 30, 5, 0, "");
+    _ = ctx.inputTextMultiline("prompt", "one abc two", ctx.contentRect());
+    try ctx.endFrame(&session.target);
+    _ = try session.outputBytes(false);
+    try session.begin(&ctx, 30, 5, 1, "\x1b[127;5u\x1b[H\x1b[3;5~\x1b[1;2F\x03");
+    const result = ctx.inputTextMultiline("prompt", "one abc two", ctx.contentRect());
+    try t.expectEqualStrings(" abc ", result.value);
+    try t.expectEqual(null, result.clipboard_error);
+    try ctx.endFrame(&session.target);
+    try t.expect(std.mem.find(u8, try session.outputBytes(false), "IGFiYyA=") != null);
+}
+
+test "extending selection scrolls only when the moving end leaves the viewport" {
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 5, 2);
+    defer fb.deinit();
+    const value = "aaa\nbbb\nccc";
+    for ([_][]const ui.Event{ &.{}, &.{.press(.shift(.up))}, &.{.press(.shift(.up))}, &.{.press(.shift(.down))} }, 0..) |events, step| {
+        ctx.beginFrame(.{ .size = fb.size(), .events = events });
+        _ = ctx.inputTextMultiline("prompt", value, ctx.contentRect());
+        try ctx.endFrame(&fb);
+        try expectRow(&fb, 0, if (step < 2) "bbb  " else "aaa  ");
+        try expectRow(&fb, 1, if (step < 2) "ccc  " else "bbb  ");
+        if (step == 1 or step == 2) try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(0, 1).?.style.bg);
+    }
+}
+
+test "terminal Ctrl+arrows move and Ctrl+Shift+arrows select by word" {
+    var session: ui.HostedTerminal = undefined;
+    try session.init(a);
+    defer session.deinit();
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    try session.begin(&ctx, 24, 2, 0, "");
+    _ = ctx.inputText("Edit", "one two");
+    try ctx.endFrame(&session.target);
+    try session.begin(&ctx, 24, 2, 1, "\x1b[1;5D\x1b[1;6Cthree\x1b[H\x1b[1;5C\x1b[1;6Dfirst");
+    const result = ctx.inputText("Edit", "one two");
+    try t.expectEqualStrings("first three", result.value);
+    try ctx.endFrame(&session.target);
+}
