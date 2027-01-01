@@ -141,6 +141,12 @@ export fn st_copy_to_clipboard(ctx: *Context, text: [*:0]const u8) ?[*:0]const u
     };
     return null;
 }
+export fn st_quit_on_ctrl_c(ctx: *const Context) bool {
+    return ctx.quit_on_ctrl_c;
+}
+export fn st_set_quit_on_ctrl_c(ctx: *Context, enabled: bool) void {
+    ctx.quit_on_ctrl_c = enabled;
+}
 export fn st_request_quit(ctx: *Context) void {
     ctx.requestQuit();
 }

@@ -276,6 +276,8 @@ style: Style = .{},
 now: u64 = 0,
 width_method: grid.WidthMethod = .unicode,
 size: grid.Size = .{ .width = 0, .height = 0 },
+/// Terminal runners quit on Ctrl+C by default. Set to false to route it as a shortcut.
+quit_on_ctrl_c: bool = true,
 quit: bool = false,
 in_frame: bool = false,
 started: bool = false,

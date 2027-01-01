@@ -72,6 +72,8 @@ void st_wake_at(StContext *, uint64_t deadline_ns);
 void st_wake_after(StContext *, uint64_t delay_ns);
 /* Hosted frames only. Returns NULL on success or a static error message. */
 const char *st_copy_to_clipboard(StContext *, const char *text);
+bool st_quit_on_ctrl_c(const StContext *);
+void st_set_quit_on_ctrl_c(StContext *, bool enabled);
 void st_request_quit(StContext *);
 bool st_quit_requested(const StContext *);
 /* False if the current frame has no last item with an ID. Leaves *id unchanged. */

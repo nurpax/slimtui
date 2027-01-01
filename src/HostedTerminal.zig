@@ -131,8 +131,12 @@ fn decodeInput(self: *HostedTerminal, ctx: *Context, now: u64, bytes: []const u8
             },
             .key => |key| {
                 if (key.matches('c', .{ .ctrl = true })) {
-                    ctx.requestQuit();
-                    break;
+                    if (ctx.quit_on_ctrl_c) {
+                        ctx.requestQuit();
+                        break;
+                    }
+                    try events.append(arena, .press(.ctrl('c')));
+                    continue;
                 }
                 var buf: [4]u8 = undefined;
                 if (Terminal.textEvent(key, &buf)) |e| {

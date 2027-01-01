@@ -730,6 +730,10 @@ NB_MODULE(_native, m) {
         })
         .def("_wake_at_ns", [](Context &c, uint64_t deadline) { st_wake_at(c.active(), deadline); })
         .def("_wake_after_ns", [](Context &c, uint64_t delay) { st_wake_after(c.active(), delay); })
+        .def_prop_rw("quit_on_ctrl_c",
+            [](const Context &c) { return st_quit_on_ctrl_c(c.ctx); },
+            [](Context &c, bool enabled) { st_set_quit_on_ctrl_c(c.ctx, enabled); },
+            "Quit on Ctrl+C by default. Set to False to route it as a shortcut.")
         .def("request_quit", [](Context &c) { st_request_quit(c.ctx); })
         .def("quit_requested", [](Context &c) { return st_quit_requested(c.ctx); })
         .def("stats", [](const Context &c) {

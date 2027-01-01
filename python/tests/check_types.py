@@ -191,6 +191,8 @@ async def check_runner(ctx: Context) -> None:
     def draw(ui: Context) -> None:
         ui.text("Hello")
 
+    assert_type(ctx.quit_on_ctrl_c, bool)
+    ctx.quit_on_ctrl_c = False
     assert_type(ctx.run(draw), None)
     assert_type(await ctx.run_async(draw), None)
     with alternate_screen():

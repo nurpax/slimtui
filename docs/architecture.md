@@ -118,6 +118,9 @@ saw, and it lets a control return its interaction before later controls run.
 - To keep Ctrl+Q working even when the preview is open, the browser checks
   `ctx.globalShortcut(.ctrl('q'))` once at the start of drawing.
   Python uses `tui.global_shortcut(Key.ctrl("q"))`.
+- Both terminal runners quit on Ctrl+C by default. Set `ctx.quit_on_ctrl_c = false`
+  in Zig or `tui.quit_on_ctrl_c = False` in Python to route Ctrl+C like any
+  other shortcut. An unclaimed Ctrl+C then leaves the application running.
 - Directional focus navigation waits until frame completion so a shortcut
   later in the draw function can claim the arrow. Tab follows submission order.
 

@@ -98,6 +98,40 @@ def test_async_counter_and_ctrl_c():
         screen.until(b"\x1b[?1049l")
 
 
+def test_ctrl_c_can_be_ignored_or_bound_per_context():
+    with terminal("-c", """
+from slimtui import Context, Key
+
+ctx = Context()
+assert ctx.quit_on_ctrl_c
+ctx.quit_on_ctrl_c = False
+assert not ctx.quit_on_ctrl_c and Context().quit_on_ctrl_c
+enabled = False
+seen = 0
+
+def draw(ui):
+    global enabled, seen
+    if ui.shortcut(Key.char("a")):
+        enabled = True
+    if enabled and ui.shortcut(Key.ctrl("c")):
+        seen += 1
+    ui.text(("AAAA", "BBBB", "CCCC")[seen] if enabled else "Ready")
+    if ui.shortcut(Key.char("q")):
+        ui.request_quit()
+
+ctx.run(draw)
+""") as screen:
+        screen.until(b"Ready")
+        screen.send(b"\x03a")
+        screen.until(b"AAAA")
+        screen.send(b"\x03")
+        screen.until(b"BBBB")
+        screen.send(b"\x1b[99;5u")
+        screen.until(b"CCCC")
+        screen.send(b"q")
+        screen.until(b"\x1b[?1049l")
+
+
 def test_interactive_browser(tmp_path):
     (tmp_path / "notes").write_text("First line\nSecond line\n")
     with terminal("examples/browser.py", str(tmp_path)) as screen:
