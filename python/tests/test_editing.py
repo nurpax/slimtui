@@ -200,3 +200,14 @@ def test_disabling_ctrl_v_leaves_terminal_paste_working():
         ctx.input_text("Edit", "draft")
     with ctx.frame(fb, [Event.paste("new")]):
         assert ctx.input_text("Edit", "draft").value == "new"
+
+
+@pytest.mark.parametrize("stroke", [Key.char("x"), Event.text("x")])
+def test_printable_edit_binding_keeps_multi_character_text_and_paste_literal(stroke):
+    ctx, fb = Context(), Framebuffer(20, 2)
+    ctx.set_edit_binding("delete_to_start", Key.char("x"))
+    with ctx.frame(fb):
+        ctx.input_text_multiline("Edit", "draft", ctx.content_rect())
+    with ctx.frame(fb, [stroke, Event.text("xy"), Event.paste("x")]):
+        result = ctx.input_text_multiline("Edit", "draft", ctx.content_rect())
+        assert result.value == "xyx"

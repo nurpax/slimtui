@@ -34,9 +34,8 @@ pub const EditBindings = struct {
     delete_to_end: ?Key = .ctrl('k'),
 
     fn action(self: *const EditBindings, event: Event, multiline: bool) ?Action {
-        const key = switch (event) {
+        const key = event.shortcutKey() orelse switch (event) {
             .text, .paste => return .insert,
-            .key => |key| key,
             else => return null,
         };
         inline for (@typeInfo(EditBindings).@"struct".field_names) |name| {
@@ -44,6 +43,7 @@ pub const EditBindings = struct {
                 if (key.canonical() == binding.canonical()) return @field(Action, name);
             }
         }
+        if (event == .text) return .insert;
         return switch (key) {
             .left, .right, .home, .end, Key.shift(.left), Key.shift(.right), Key.shift(.home), Key.shift(.end) => .move,
             .up, .down, Key.shift(.up), Key.shift(.down) => if (multiline) .move else null,
@@ -210,7 +210,7 @@ pub fn edit(ctx: *Context, value: []const u8, caret: *Caret, events: []const Eve
                 continue;
             },
             .move, .word_left, .word_right, .select_word_left, .select_word_right => {
-                moveCaret(arena, text.items, caret, layout, action, event.key);
+                moveCaret(arena, text.items, caret, layout, action, event.shortcutKey().?);
                 continue;
             },
             .line_start, .line_end => {

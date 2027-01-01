@@ -3269,3 +3269,20 @@ test "terminal Ctrl+arrows move and Ctrl+Shift+arrows select by word" {
     try t.expectEqualStrings("first three", result.value);
     try ctx.endFrame(&session.target);
 }
+
+test "printable terminal bindings apply to typed text but leave bracketed paste literal" {
+    var session: ui.HostedTerminal = undefined;
+    try session.init(a);
+    defer session.deinit();
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    ctx.edit_bindings.select_word_left = .char('猫');
+    ctx.edit_bindings.delete_to_start = .char('x');
+    try session.begin(&ctx, 24, 2, 0, "");
+    _ = ctx.inputText("Edit", "one two");
+    try ctx.endFrame(&session.target);
+    try session.begin(&ctx, 24, 2, 1, "xthree four猫\x1b[200~x\x1b[201~");
+    const result = ctx.inputText("Edit", "one two");
+    try t.expectEqualStrings("three x", result.value);
+    try ctx.endFrame(&session.target);
+}

@@ -45,6 +45,18 @@ pub const Event = union(enum) {
     pub fn is(self: Event, stroke: Key) bool {
         return self == .key and self.key == stroke;
     }
+
+    /// Internal only. Terminals can report a printable key as a single Unicode scalar.
+    pub fn shortcutKey(self: Event) ?Key {
+        const bytes = switch (self) {
+            .key => |key| return key,
+            .text => |bytes| bytes,
+            else => return null,
+        };
+        if (bytes.len == 0 or bytes.len > 4 or !std.unicode.utf8ValidateSlice(bytes)) return null;
+        if ((std.unicode.utf8ByteSequenceLength(bytes[0]) catch return null) != bytes.len) return null;
+        return .char(std.unicode.utf8Decode(bytes) catch return null);
+    }
 };
 
 /// The terminal runners supply this automatically. Custom hosts pass
@@ -674,11 +686,7 @@ fn dispatchKey(self: *Context, key: Key) void {
 fn dispatch(self: *Context, event: Event) void {
     switch (event) {
         .key => |key| self.dispatchKey(key),
-        .text => |bytes| {
-            if (bytes.len != 0 and bytes.len <= 4 and std.unicode.utf8ValidateSlice(bytes) and
-                (std.unicode.utf8ByteSequenceLength(bytes[0]) catch return) == bytes.len)
-                self.unclaimed = .char(std.unicode.utf8Decode(bytes) catch return);
-        },
+        .text => self.unclaimed = event.shortcutKey(),
         .paste => {},
         .right_down => |p| {
             self.route.pointer = p;
