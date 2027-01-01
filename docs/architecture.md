@@ -227,6 +227,28 @@ the successful `if` branch. A child shares its parent's drawing layer.
 Use `isWindowFocused()` to draw a focus indicator for the whole pane. See [windows](../examples/windows.zig) for pane composition and the
 [demo](../examples/demo.zig) for controls built from interaction and drawing.
 
+## Inline modal editors
+
+Open the modal once with `openPopup` (Python `open_popup`). Pass its outer
+rectangle in screen cells to `beginPopupModal` or `popup_modal` each draw.
+For example, reserve the bottom rows for an editor while the list above
+continues to reflow and reveal the selection.
+
+```python
+screen = tui.content_rect()
+height = editor_height if tui.is_popup_open("Edit") else 0
+draw_list(tui, screen.inset_rows(0, height))
+with tui.popup_modal("Edit", area=screen.take_rows(-height),
+                     title_bar=False, border=False) as opened:
+    if opened:
+        draw_editor(tui, tui.content_rect())
+```
+
+The area overrides the opening anchor. An empty area keeps the modal open.
+Leave the list enabled. The modal blocks background clicks, wheel input and
+ordinary shortcuts. Explicit global shortcuts still apply. Closing the modal
+restores the previous focus if the control is still present.
+
 ## Scrolling
 
 Pass `wheel_area` to `viewport` to include a header in the scroll target

@@ -3286,3 +3286,28 @@ test "printable terminal bindings apply to typed text but leave bracketed paste 
     try t.expectEqualStrings("three x", result.value);
     try ctx.endFrame(&session.target);
 }
+
+test "modal area overrides the opening anchor and stays modal when empty" {
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 20, 10);
+    defer fb.deinit();
+    ctx.beginFrame(.{ .size = fb.size() });
+    ctx.openPopupAt("Edit", .{ .x = 0, .y = 0 });
+    const area: ui.Rect = .{ .x = 2, .y = 5, .width = 16, .height = 5 };
+    try t.expect(ctx.beginPopupModal("Edit", .{ .area = area }));
+    try t.expectEqual(area, ctx.windowRect());
+    try t.expectEqual(ui.Rect{ .x = 3, .y = 6, .width = 14, .height = 3 }, ctx.contentRect());
+    ctx.endPopup();
+    try ctx.endFrame(&fb);
+
+    ctx.beginFrame(.{ .size = fb.size(), .events = &.{.press(.escape)} });
+    try t.expect(!ctx.shortcut(.escape));
+    const empty = area.takeRows(0);
+    try t.expect(ctx.beginPopupModal("Edit", .{ .area = empty, .border = false, .title_bar = false }));
+    try t.expectEqual(0, ctx.windowRect().height);
+    try t.expect(ctx.shortcut(.escape));
+    ctx.closeCurrentPopup();
+    ctx.endPopup();
+    try ctx.endFrame(&fb);
+}

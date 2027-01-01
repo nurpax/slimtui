@@ -282,10 +282,15 @@ class Context(_native.Context):
 
     @contextmanager
     def popup_modal(
-        self, name: str, *, width: int = 0, height: int = 0, title_bar: bool = True, border: bool = True,
+        self, name: str, *, area: Rect | None = None, width: int = 0, height: int = 0,
+        title_bar: bool = True, border: bool = True,
     ) -> Generator[bool]:
-        """Draw an open modal. Guard the body with the yielded flag. Zero dimensions fill the screen."""
-        visible = self._begin_popup_modal(name, width, height, title_bar, border)
+        """Draw an open modal. Guard the body with the yielded flag.
+
+        Pass the outer screen rectangle each frame with area, or use width
+        and height. Zero dimensions fill the screen only when area is omitted.
+        """
+        visible = self._begin_popup_modal(name, area, width, height, title_bar, border)
         try:
             yield visible
         finally:

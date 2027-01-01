@@ -5,6 +5,9 @@ const Style = Context.Style;
 const DrawList = @import("DrawList.zig");
 
 pub const Options = struct {
+    /// Outer rectangle in screen cells for this frame. Overrides the opening
+    /// anchor, `pos`, `width` and `height`. An empty area keeps the popup open.
+    area: ?grid.Rect = null,
     pos: ?grid.Point = null,
     width: i32 = 0,
     height: i32 = 0,
@@ -55,7 +58,7 @@ pub const Window = struct {
         const w = if (opts.width == 0) size.width else std.math.clamp(opts.width, 0, size.width);
         const h = if (opts.height == 0) size.height else std.math.clamp(opts.height, 0, size.height);
         const pos = opts.pos orelse grid.Point{ .x = @divTrunc(size.width - w, 2), .y = @divTrunc(size.height - h, 2) };
-        const outer: grid.Rect = .{ .x = pos.x, .y = pos.y, .width = w, .height = h };
+        const outer = opts.area orelse grid.Rect{ .x = pos.x, .y = pos.y, .width = w, .height = h };
         const edge: i32 = @intFromBool(opts.border);
         var content = outer.insetRows(@intFromBool(opts.border or opts.title_bar), edge);
         content.x +|= edge;

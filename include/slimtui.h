@@ -293,8 +293,9 @@ bool st_rect_contains(StRect, int32_t x, int32_t y);
 /* Single-line width in terminal cells, saturated at INT32_MAX. */
 size_t st_text_width(StContext *, const char *text);
 StRect st_content_rect(const StContext *);
-/* Zero dimensions fill the screen. Only a true result requires st_end_popup. */
+/* Without area, zero dimensions fill the screen. Only a true result requires st_end_popup. */
 typedef struct {
+    const StRect *area;
     int32_t width, height;
     bool no_title_bar, no_border;
 } StPopupOptions;

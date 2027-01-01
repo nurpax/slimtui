@@ -869,16 +869,17 @@ NB_MODULE(_native, m) {
             return st_is_popup_open(c.ctx, utf8(name));
         }, "name"_a)
         .def("_begin_popup_context_item", [](Context &c, int32_t width, int32_t height, bool border) {
-            return st_begin_popup_context_item(c.active(), {width, height, true, !border});
+            return st_begin_popup_context_item(c.active(), {nullptr, width, height, true, !border});
         }, "width"_a, "height"_a, "border"_a)
         .def("_begin_popup", [](Context &c, nb::str name, int32_t width, int32_t height,
                                 bool title_bar, bool border) {
-            return st_begin_popup(c.active(), utf8(name), {width, height, !title_bar, !border});
+            return st_begin_popup(c.active(), utf8(name), {nullptr, width, height, !title_bar, !border});
         }, "name"_a, "width"_a, "height"_a, "title_bar"_a, "border"_a)
-        .def("_begin_popup_modal", [](Context &c, nb::str name, int32_t width, int32_t height,
-                                      bool title_bar, bool border) {
-            return st_begin_popup_modal(c.active(), utf8(name), {width, height, !title_bar, !border});
-        }, "name"_a, "width"_a, "height"_a, "title_bar"_a, "border"_a)
+        .def("_begin_popup_modal", [](Context &c, nb::str name, const StRect *area, int32_t width,
+                                      int32_t height, bool title_bar, bool border) {
+            if (area && (height || width)) throw nb::value_error("size only applies without an explicit area");
+            return st_begin_popup_modal(c.active(), utf8(name), {area, width, height, !title_bar, !border});
+        }, "name"_a, "area"_a.none(), "width"_a, "height"_a, "title_bar"_a, "border"_a)
         .def("close_current_popup", [](Context &c) { st_close_current_popup(c.active()); })
         .def("_end_popup", [](Context &c) { st_end_popup(c.active()); })
         .def("_begin_child", [](Context &c, nb::str name, const StRect *area, int32_t width,

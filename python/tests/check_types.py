@@ -133,6 +133,8 @@ def check_api(ctx: Context, fb: Framebuffer) -> None:
         if request := selection.context_request:
             assert_type(request.index, int)
             ctx.open_popup_at("copy", request.pos)
+        with ctx.popup_modal("edit", area=preview, title_bar=False, border=False) as visible:
+            assert_type(visible, bool)
         with ctx.popup("copy", width=15, height=3) as visible:
             if visible and ctx.menu_item("Copy"):
                 ctx.copy_to_clipboard("path")

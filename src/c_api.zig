@@ -364,13 +364,20 @@ const ChildOptions = extern struct {
     scrollbar_y: Bar,
 };
 const PopupOptions = extern struct {
+    area: ?*const Rect,
     width: i32,
     height: i32,
     no_title_bar: bool,
     no_border: bool,
 
     fn decode(opts: PopupOptions) Context.PopupOptions {
-        return .{ .width = opts.width, .height = opts.height, .title_bar = !opts.no_title_bar, .border = !opts.no_border };
+        return .{
+            .area = if (opts.area) |area| area.rect() else null,
+            .width = opts.width,
+            .height = opts.height,
+            .title_bar = !opts.no_title_bar,
+            .border = !opts.no_border,
+        };
     }
 };
 export fn st_open_popup(ctx: *Context, name: [*:0]const u8) void {

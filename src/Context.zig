@@ -2008,7 +2008,7 @@ pub fn scrollWheel(self: *Context, area: grid.Rect, top: usize, max_top: usize) 
 /// The returned half-open range is safe to slice even when the viewport is hidden.
 pub fn viewport(self: *Context, area: grid.Rect, state: *panes.Viewport, count: usize, opts: panes.ViewportOptions) panes.Range {
     if (area.height <= 0 or area.width <= 0) return .{ .start = 0, .end = 0, .area = area };
-    var top = self.scrollWheel(opts.wheel_area orelse area, state.top, state.max_top);
+    var top = if (self.disabled) state.top else self.scrollWheel(opts.wheel_area orelse area, state.top, state.max_top);
     var to_end = opts.to_end;
     if (opts.keyboard) {
         const page: i32 = area.height;

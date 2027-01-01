@@ -247,3 +247,71 @@ def test_modal_item_keeps_priority_over_global_and_background_shortcuts():
 
     ctx.replay(fb, draw, [key, Key.char("m"), key, Key.escape, key])
     assert hits == ["background", "modal", "background"]
+
+
+def test_bottom_modal_reflows_list_and_keeps_input_until_closed():
+    ctx = Context()
+    draft = ""
+
+    def draw(ui):
+        nonlocal draft
+        screen = ui.content_rect()
+        if ui.shortcut(Key.char("e")):
+            ui.open_popup("Edit")
+        height = min(screen.height // 2, 3 + draft.count("\n")) if ui.is_popup_open("Edit") else 0
+        with ui.child("todos", area=screen.take_rows(screen.height - height), focusable=True) as visible:
+            assert visible
+            assert not ui.shortcut(Key.ctrl("s"))
+            for i in range(1, 41):
+                with ui.selectable_group(i, selected=i == 40, reveal=i == 40) as row:
+                    ui.text(f"Note {i}")
+                assert not row.clicked
+
+        with ui.popup_modal("Edit", area=screen.take_rows(-height), title_bar=False, border=False) as opened:
+            if opened:
+                ui.text("Draft")
+                draft = ui.input_text_multiline("text", draft, ui.content_rect().inset_rows(1, 0)).value
+                if ui.shortcut(Key.escape):
+                    ui.close_current_popup()
+
+    fb = Framebuffer(64, 16)
+    ctx.replay(fb, draw)
+    parent = ctx.focused_id()
+    assert parent is not None
+    ctx.replay(fb, draw, [Key.char("e")])
+    editor = ctx.focused_id()
+    assert editor is not None and editor != parent
+    assert fb.row_text(13).startswith("Draft")
+    ctx.replay(fb, draw, [
+        Event.mouse_down(4, 3), Event.mouse_up(4, 3), Event.wheel(4, 3, -3),
+        Key.ctrl("s"), Event.paste("more\n" * 10),
+    ])
+    assert draft == "more\n" * 10
+    for height in (16, 24, 12):
+        fb = Framebuffer(64, height)
+        ctx.replay(fb, draw)
+        assert fb.row_text(height // 2 - 1).startswith("Note 40")
+        assert fb.row_text(height // 2).startswith("Draft")
+        assert ctx.focused_id() == editor
+    ctx.replay(fb, draw, [Key.escape])
+    assert ctx.focused_id() == parent
+
+
+def test_modal_area_cannot_be_combined_with_size():
+    ctx, fb = Context(), Framebuffer(16, 5)
+    with ctx.frame(fb):
+        with pytest.raises(ValueError, match="explicit area"):
+            with ctx.popup_modal("Edit", area=ctx.content_rect(), height=3):
+                pass
+
+
+def test_disabled_viewport_leaves_wheel_for_parent():
+    ctx, fb, state = Context(), Framebuffer(16, 5), Viewport()
+    with ctx.frame(fb):
+        ctx.viewport(ctx.content_rect(), state, 20)
+    with ctx.frame(fb, [Event.wheel(3, 1, 2)]):
+        area = ctx.content_rect()
+        with ctx.disabled():
+            ctx.viewport(area, state, 20)
+        assert state.top == 0
+        assert ctx.wheel(area) == 2
