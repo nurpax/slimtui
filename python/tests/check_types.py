@@ -33,6 +33,7 @@ from slimtui import (
     TextLike,
     Viewport,
     VisibleRows,
+    alternate_screen,
 )
 
 
@@ -192,6 +193,9 @@ async def check_runner(ctx: Context) -> None:
 
     assert_type(ctx.run(draw), None)
     assert_type(await ctx.run_async(draw), None)
+    with alternate_screen():
+        assert_type(ctx.run(draw, alternate_screen=False), None)
+        assert_type(await ctx.run_async(draw, alternate_screen=False), None)
     assert_type(ctx.request_redraw(), None)
 
 

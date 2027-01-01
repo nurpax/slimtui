@@ -963,9 +963,9 @@ export fn st_list(ctx: *Context, name: [*:0]const u8, area: Rect, input: ?[*]con
 }
 
 const Session = tui.HostedTerminal;
-export fn st_session_create() ?*Session {
+export fn st_session_create(alternate_screen: bool) ?*Session {
     const session = gpa.create(Session) catch oom();
-    session.init(gpa) catch {
+    session.initWithOptions(gpa, .{ .alternate_screen = alternate_screen }) catch {
         gpa.destroy(session);
         return null;
     };

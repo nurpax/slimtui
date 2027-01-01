@@ -379,9 +379,10 @@ struct Context {
 };
 
 struct Session {
-    std::shared_ptr<StSession> session{st_session_create(), st_session_destroy};
+    std::shared_ptr<StSession> session;
 
-    Session() {
+    explicit Session(bool alternate_screen)
+        : session(st_session_create(alternate_screen), st_session_destroy) {
         if (!session) throw std::runtime_error("cannot initialize terminal session");
     }
     Session(const Session &) = delete;
@@ -981,7 +982,7 @@ NB_MODULE(_native, m) {
         .def("end_disabled", [](Context &c) { st_end_disabled(c.active()); });
 
     nb::class_<Session>(m, "_Session")
-        .def(nb::init<>())
+        .def(nb::init<bool>(), "alternate_screen"_a = true)
         .def("begin", &Session::begin, "ctx"_a, "width"_a, "height"_a, "now_ns"_a, "input"_a)
         .def("end", &Session::end, "ctx"_a)
         .def("output", &Session::output, "reset"_a = false);

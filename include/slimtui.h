@@ -48,7 +48,7 @@ void st_free_text(char *bytes, size_t len);
 /* Host-managed terminal. The host owns the fd, raw mode and event loop.
    Each session owns its parser, framebuffer and libvaxis render history. */
 typedef struct StSession StSession;
-StSession *st_session_create(void);
+StSession *st_session_create(bool alternate_screen);
 void st_session_destroy(StSession *);
 const char *st_session_begin(StSession *, StContext *, int32_t width, int32_t height,
                               uint64_t now_ns, const char *input, size_t len);

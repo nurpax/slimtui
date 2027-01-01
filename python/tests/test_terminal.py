@@ -335,3 +335,55 @@ def test_log_quits_while_waiting_for_more_input():
     with terminal("examples/log.py", piped=True) as screen:
         screen.until(b"Waiting")
         screen.send(b"q")
+
+
+def test_shared_alternate_screen_across_runs():
+    script = """
+import asyncio
+import subprocess
+import termios
+import slimtui
+
+def draw(ui):
+    ui.text(f"PageWidth{ui.content_rect().width}")
+    ui.request_quit()
+
+with slimtui.alternate_screen():
+    slimtui.Context().run(draw, alternate_screen=False)
+    assert termios.tcgetattr(1)[3] & termios.ICANON
+    subprocess.run(["echo", "Editor"], check=True)
+    termios.tcsetwinsize(1, (12, 72))
+    asyncio.run(slimtui.Context().run_async(draw, alternate_screen=False))
+print("Done", flush=True)
+"""
+    with terminal("-c", script, piped=True) as screen:
+        data = screen.until(b"Done")
+        assert data.count(b"\x1b[?1049h") == data.count(b"\x1b[?1049l") == 1
+        before, after = data.split(b"Editor")
+        assert before.index(b"\x1b[?1049h") < before.index(b"PageWidth90")
+        assert after.index(b"PageWidth72") < after.index(b"\x1b[?1049l")
+        for part in (before, after):
+            cleanup = part[part.index(b"PageWidth"):]
+            assert b"\x1b[<u" in cleanup
+            assert b"\x1b[?1002;1003;1004;1006;1016l" in cleanup
+            assert b"\x1b[?2004l" in cleanup
+            assert b"\x1b[?25h" in cleanup
+            assert b"\x1b[J" not in cleanup
+
+
+def test_shared_alternate_screen_restored_on_error():
+    script = """
+import slimtui
+
+def draw(ui):
+    raise ValueError("failed draw")
+
+try:
+    with slimtui.alternate_screen():
+        slimtui.Context().run(draw, alternate_screen=False)
+except ValueError:
+    print("Recovered", flush=True)
+"""
+    with terminal("-c", script) as screen:
+        data = screen.until(b"Recovered")
+        assert data.startswith(b"\x1b[?1049h\x1b[?1049lRecovered")

@@ -217,6 +217,27 @@ pending work or deadline the host can sleep indefinitely.
   write stalls, the runner must finish sending those bytes before encoding
   another frame. While it waits, newer draws can replace the pending image.
 
+### Sharing the alternate screen
+
+By default, Python's `run()` and `run_async()` enter the alternate screen and
+return to the shell screen on exit. To keep the same screen across runs, let
+the outer block manage it. Each runner still restores the terminal's input
+settings before the next program starts.
+
+```python
+with slimtui.alternate_screen():
+    await slimtui.Context().run_async(draw, alternate_screen=False)
+    subprocess.run(["flow", "--no-alternate", filename], check=True)
+    await slimtui.Context().run_async(draw, alternate_screen=False)
+```
+
+The block restores the shell screen even if the editor fails. An editor that
+switches screens itself can expose the shell early. Pass `alternate_screen=False`
+only when the caller already has an alternate screen active.
+
+Zig hosts can use `session.initWithOptions(gpa, .{ .alternate_screen = false })`
+on a `HostedTerminal` to manage screen switching themselves.
+
 ## Language boundaries
 
 [Zig exports](../src/root.zig) define the native API. The [C implementation](../src/c_api.zig)

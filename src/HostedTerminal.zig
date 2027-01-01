@@ -17,11 +17,22 @@ parser: vx.Parser = .{},
 input: std.ArrayList(u8) = .empty,
 escape_deadline: ?u64 = null,
 output: std.Io.Writer.Allocating,
+owns_screen: bool,
 setup_pending: bool = true,
 preserve_len: usize = 0,
 
 pub fn init(self: *HostedTerminal, gpa: std.mem.Allocator) !void {
+    return self.initWithOptions(gpa, .{});
+}
+
+pub const Options = struct {
+    /// Set to false when the host already owns the alternate screen.
+    alternate_screen: bool = true,
+};
+
+pub fn initWithOptions(self: *HostedTerminal, gpa: std.mem.Allocator, options: Options) !void {
     self.* = .{
+        .owns_screen = options.alternate_screen,
         .gpa = gpa,
         .scratch = std.heap.ArenaAllocator.init(gpa),
         .env = std.process.Environ.Map.init(gpa),
@@ -33,7 +44,12 @@ pub fn init(self: *HostedTerminal, gpa: std.mem.Allocator) !void {
     const w = &self.output.writer;
     errdefer self.driver.deinit(gpa, w);
     self.parser.cursor_position_requests = &self.driver.cursor_position_requests;
-    try self.driver.enterAltScreen(w);
+    if (self.owns_screen) {
+        try self.driver.enterAltScreen(w);
+    } else {
+        // Use absolute cursor positioning on the host's existing screen.
+        self.driver.state.alt_screen = true;
+    }
     try Terminal.enableModifiedKeys(&self.driver, w);
     try self.driver.setMouseMode(w, true);
     self.driver.setPasteAllocator(gpa);
@@ -179,7 +195,20 @@ pub fn outputBytes(self: *HostedTerminal, reset: bool) ![]const u8 {
         // The host may quit while a previous frame is still draining.
         // Send any subsequent clipboard writes before leaving the terminal.
         self.output.writer.end = self.preserve_len;
-        try self.driver.resetState(&self.output.writer);
+        if (self.owns_screen) {
+            try self.driver.resetState(&self.output.writer);
+        } else {
+            // Vaxis resetState also clears the screen and returns to the shell.
+            // Undo only the modes enabled by this session.
+            const w = &self.output.writer;
+            try w.writeAll(vx.ctlseqs.show_cursor ++ vx.ctlseqs.sgr_reset);
+            if (self.driver.state.kitty_keyboard) {
+                try w.writeAll(vx.ctlseqs.csi_u_pop);
+                self.driver.state.kitty_keyboard = false;
+            }
+            try self.driver.setMouseMode(w, false);
+            try self.driver.setBracketedPaste(w, false);
+        }
     } else {
         try self.driver.render(&self.output.writer);
     }

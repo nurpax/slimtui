@@ -8,7 +8,7 @@ import threading
 import time
 import tty
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, BinaryIO
 
 from . import _native
 
@@ -87,10 +87,11 @@ class Output:
             self.loop.remove_writer(self.fd)
 
 
-async def _drive(ctx: "Context", draw: Callable[[], None], fd: int, redraw: Redraw) -> None:
+async def _drive(ctx: "Context", draw: Callable[[], None], fd: int, redraw: Redraw,
+                 alternate_screen: bool) -> None:
     loop = redraw.loop
     ready = redraw.ready
-    session = _native._Session()
+    session = _native._Session(alternate_screen)
     output = Output(fd, ready)
     readable = False
     resized = True
@@ -176,15 +177,23 @@ async def _drive(ctx: "Context", draw: Callable[[], None], fd: int, redraw: Redr
         await output.finish(session.output(reset=True))
 
 
-async def run(ctx: "Context", draw: Callable[[], None], redraw: Redraw) -> None:
+def terminal_path() -> str:
+    return next((os.ttyname(n) for n in (0, 1, 2) if os.isatty(n)), "/dev/tty")
+
+
+def screen_output() -> BinaryIO:
+    return os.fdopen(os.open(terminal_path(), os.O_WRONLY | os.O_NOCTTY), "wb")
+
+
+async def run(ctx: "Context", draw: Callable[[], None], redraw: Redraw,
+              alternate_screen: bool) -> None:
     # macOS kqueue rejects the /dev/tty proxy. Reopen the actual device so
     # nonblocking mode and the reader registration are private to this runner.
-    path = next((os.ttyname(n) for n in (0, 1, 2) if os.isatty(n)), "/dev/tty")
-    fd = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_NOCTTY)
+    fd = os.open(terminal_path(), os.O_RDWR | os.O_NONBLOCK | os.O_NOCTTY)
     try:
         saved = tty.setraw(fd, termios.TCSANOW)
         try:
-            await _drive(ctx, draw, fd, redraw)
+            await _drive(ctx, draw, fd, redraw, alternate_screen)
         finally:
             termios.tcsetattr(fd, termios.TCSANOW, saved)
     finally:

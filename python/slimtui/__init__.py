@@ -15,6 +15,7 @@ from ._native import (
 
 
 __all__ = [
+    "alternate_screen",
     "Attr",
     "ContextRequest",
     "BoxStyle",
@@ -147,6 +148,22 @@ class VisibleRows:
         return index in range(self.start, self.stop)
 
 
+@contextmanager
+def alternate_screen() -> Iterator[None]:
+    """Keep the alternate screen active across runs. Pass alternate_screen=False
+    to each run inside the block. The shell screen returns on exit.
+    """
+    from . import _terminal
+
+    with _terminal.screen_output() as terminal:
+        try:
+            terminal.write(b"\x1b[?1049h")
+            terminal.flush()
+            yield
+        finally:
+            terminal.write(b"\x1b[?1049l")
+
+
 class Context(_native.Context):
     _clipboard: Callable[[str], None] | None = None
     _redraw: Callable[[], None] | None = None
@@ -174,7 +191,7 @@ class Context(_native.Context):
         super().request_quit()
         self.request_redraw()
 
-    def run(self, draw: Callable[[Self], None]) -> None:
+    def run(self, draw: Callable[[Self], None], *, alternate_screen: bool = True) -> None:
         """Run on the controlling terminal until quit. Use run_async inside asyncio."""
         try:
             asyncio.get_running_loop()
@@ -182,10 +199,14 @@ class Context(_native.Context):
             pass
         else:
             raise RuntimeError("an event loop is running, use await ctx.run_async(draw)")
-        asyncio.run(self.run_async(draw))
+        asyncio.run(self.run_async(draw, alternate_screen=alternate_screen))
 
-    async def run_async(self, draw: Callable[[Self], None]) -> None:
-        """Run a synchronous draw callback on the current asyncio loop."""
+    async def run_async(self, draw: Callable[[Self], None], *, alternate_screen: bool = True) -> None:
+        """Run a synchronous draw callback on the current asyncio loop.
+
+        Set alternate_screen=False when the caller manages the alternate screen.
+        The runner still restores input modes and terminal settings on exit.
+        """
         from . import _terminal
 
         if self._redraw is not None:
@@ -193,7 +214,7 @@ class Context(_native.Context):
         redraw = _terminal.Redraw()
         self._redraw = redraw.request
         try:
-            await _terminal.run(self, lambda: draw(self), redraw)
+            await _terminal.run(self, lambda: draw(self), redraw, alternate_screen)
         finally:
             redraw.close()
             self._redraw = None
