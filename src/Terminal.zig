@@ -7,9 +7,18 @@ const Terminal = @This();
 const Input = union(enum) {
     key_press: vx.Key,
     paste: []const u8,
+    clipboard: vx.clipboard.Contents,
     mouse: vx.Mouse,
     winsize: vx.Winsize,
     wake,
+
+    fn deinit(self: Input, gpa: std.mem.Allocator) void {
+        switch (self) {
+            .paste => |text| gpa.free(text),
+            .clipboard => |contents| contents.deinit(gpa),
+            else => {},
+        }
+    }
 };
 const InputQueue = @FieldType(vx.Loop(Input), "queue");
 
@@ -27,7 +36,7 @@ tty: vx.Tty,
 driver: vx.Vaxis,
 loop: vx.Loop(Input),
 target: grid.Framebuffer,
-last_paste: ?[]const u8,
+last_paste: ?Input,
 lookahead: ?Input,
 redraw: bool,
 
@@ -69,13 +78,9 @@ pub fn stop(self: *Terminal) void {
 
 pub fn deinit(self: *Terminal) void {
     self.stop();
-    if (self.last_paste) |text| self.gpa.free(text);
-    if (self.lookahead) |event| {
-        if (event == .paste) self.gpa.free(event.paste);
-    }
-    while (self.loop.tryEvent() catch null) |event| {
-        if (event == .paste) self.gpa.free(event.paste);
-    }
+    if (self.last_paste) |event| event.deinit(self.gpa);
+    if (self.lookahead) |event| event.deinit(self.gpa);
+    while (self.loop.tryEvent() catch null) |event| event.deinit(self.gpa);
     self.target.deinit();
     self.driver.deinit(self.gpa, self.tty.writer());
     self.tty.deinit();
@@ -89,7 +94,20 @@ pub fn framebuffer(self: *Terminal) *grid.Framebuffer {
 
 /// Send OSC 52. The terminal decides whether to allow clipboard writes.
 pub fn copyToClipboard(self: *Terminal, bytes: []const u8) !void {
-    try self.driver.copyToSystemClipboard(self.tty.writer(), bytes, self.gpa);
+    try self.driver.copyToSystemClipboard(self.tty.writer(), .{ .text = bytes }, null);
+}
+
+/// Internal only. Both backends request plain text from the regular clipboard.
+pub fn clipboardText(contents: vx.clipboard.Contents) ?[]const u8 {
+    if (contents.location != .clipboard) return null;
+    for (contents.items) |item| {
+        if (vx.clipboard.isPlainText(item.mime)) return item.data;
+    }
+    return null;
+}
+
+pub fn requestPaste(self: *Terminal) !void {
+    try self.driver.requestSystemClipboard(self.tty.writer(), .text);
 }
 
 pub fn present(self: *Terminal) !void {
@@ -163,7 +181,7 @@ pub fn wait(self: *Terminal) !Signal {
 /// Return null at an absolute deadline on the terminal's monotonic clock.
 /// A zero deadline drains only ready input. Null waits indefinitely.
 pub fn waitUntil(self: *Terminal, deadline: ?u64) !?Signal {
-    if (self.last_paste) |text| self.gpa.free(text);
+    if (self.last_paste) |event| event.deinit(self.gpa);
     self.last_paste = null;
     while (true) switch (try self.nextInput(deadline) orelse return null) {
         .winsize => |s| {
@@ -174,7 +192,15 @@ pub fn waitUntil(self: *Terminal, deadline: ?u64) !?Signal {
         },
         .wake => return .wake,
         .paste => |text| {
-            self.last_paste = text;
+            self.last_paste = .{ .paste = text };
+            return .{ .input = .{ .paste = text } };
+        },
+        .clipboard => |contents| {
+            const text = clipboardText(contents) orelse {
+                contents.deinit(self.gpa);
+                continue;
+            };
+            self.last_paste = .{ .clipboard = contents };
             return .{ .input = .{ .paste = text } };
         },
         .key_press => |key| return keySignal(key),
@@ -444,4 +470,48 @@ test "terminal drains only matching ready wheel reports and retains the next inp
     try t.expectEqual(-1, (try term.waitUntil(0)).?.input.wheel.lines);
     try t.expect((try term.waitUntil(0)).? == .wake);
     try t.expect(try term.waitUntil(0) == null);
+}
+
+test "clipboard replies cross the 1024-byte read boundary without losing the next key" {
+    const t = std.testing;
+    var term: Terminal = undefined;
+    term.io = t.io;
+    term.loop.queue = InputQueue.init(t.io);
+    term.gpa = t.allocator;
+    term.last_paste = null;
+    term.lookahead = null;
+    var parser: vx.Parser = .{};
+    defer parser.deinit();
+
+    const text: [4096]u8 = @splat('a');
+    var encoded: [std.base64.standard.Encoder.calcSize(text.len)]u8 = undefined;
+    for ([_]usize{ 759, 760, 4096 }) |size| {
+        const payload = std.base64.standard.Encoder.encode(&encoded, text[0..size]);
+        for ([_][]const u8{ "\x1b\\", "\x07" }) |end| {
+            const reply = try std.fmt.allocPrint(t.allocator, "\x1b]52;c;{s}{s}z", .{ payload, end });
+            defer t.allocator.free(reply);
+            // Stop the first batch after ESC (or BEL). A pending ESC stays
+            // in the read buffer until the rest of the terminator arrives.
+            var offset: usize = 0;
+            for ([_]usize{ reply.len - end.len, reply.len }) |limit| {
+                while (offset < limit) {
+                    const chunk = reply[offset..@min(offset + 1024, limit)];
+                    const result = try parser.parse(chunk, t.allocator);
+                    if (result.n == 0) {
+                        try t.expectEqualStrings("\x1b", chunk);
+                        break;
+                    }
+                    offset += result.n;
+                    if (result.event) |event| switch (event) {
+                        .clipboard => |contents| try term.loop.postEvent(.{ .clipboard = contents }),
+                        .key_press => |key| try term.loop.postEvent(.{ .key_press = key }),
+                        else => return error.UnexpectedEvent,
+                    };
+                }
+            }
+            try t.expectEqualStrings(text[0..size], (try term.waitUntil(0)).?.input.paste);
+            try t.expectEqual('z', (try term.waitUntil(0)).?.key.codepoint);
+            try t.expect(try term.waitUntil(0) == null);
+        }
+    }
 }

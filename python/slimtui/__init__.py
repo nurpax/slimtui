@@ -245,7 +245,7 @@ class Context(_native.Context):
 
     def set_edit_binding(
         self, action: Literal[
-            "copy", "cut", "word_left", "word_right", "select_word_left", "select_word_right",
+            "copy", "cut", "paste", "word_left", "word_right", "select_word_left", "select_word_right",
             "delete_word_left", "delete_word_right",
             "line_start", "line_end", "delete_to_start", "delete_to_end",
         ], key: Shortcut | None,

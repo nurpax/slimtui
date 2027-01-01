@@ -149,12 +149,23 @@ Typing or pasting replaces the selection. Backspace and Delete remove it.
 Selected text uses `input_selection`, including a highlighted cell for a
 selected newline. Copy preserves explicit line breaks and omits visual wraps.
 
+Use your terminal’s Paste command (usually Cmd+V on macOS or Ctrl+Shift+V
+on Linux). Both runners enable bracketed paste, so the terminal sends the
+clipboard text directly to the focused editor.
+
+Ctrl+V asks the terminal to read the clipboard using OSC 52. The terminal
+may prompt for permission or ignore the request. The selection stays intact
+until text arrives. The reply is an ordinary paste event, so it goes to
+the editor focused when the reply arrives. Hosts without `requestPaste`
+ignore the request. Disabling the `paste` binding leaves terminal Paste working.
+
 Both editors share these configurable bindings.
 
 | Action | Default | Effect |
 | --- | --- | --- |
 | `copy` | Ctrl+C | Copy the selection. Set `quit_on_ctrl_c` to false first. |
 | `cut` | Ctrl+X | Copy the selection and remove it after a successful write. |
+| `paste` | Ctrl+V | Request clipboard text from the terminal. |
 | `word_left`, `word_right` | Ctrl+Left, Ctrl+Right | Move to the previous word start or next word end. |
 | `select_word_left`, `select_word_right` | Ctrl+Shift+Left, Ctrl+Shift+Right | Extend the selection to the same boundaries. |
 | `delete_word_left`, `delete_word_right` | Ctrl+Backspace, Ctrl+Delete | Delete the selection or skip adjacent whitespace and delete one word or punctuation run. |

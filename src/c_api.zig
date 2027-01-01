@@ -156,7 +156,7 @@ export fn st_copy_to_clipboard(ctx: *Context, text: [*:0]const u8) ?[*:0]const u
 fn clipboardError(err: anyerror) [*:0]const u8 {
     return switch (err) {
         error.ClipboardUnavailable => "no clipboard for this frame",
-        else => "clipboard write failed",
+        else => "clipboard operation failed",
     };
 }
 export fn st_set_edit_binding(ctx: *Context, action: [*:0]const u8, bits: u32) bool {

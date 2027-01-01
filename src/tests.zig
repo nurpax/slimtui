@@ -2768,6 +2768,31 @@ test "context menu fits at screen edge and consumes outside clicks" {
     try t.expectEqual(ctx.getId(.{ .str = "Parent" }), ctx.focusedId());
 }
 
+test "Ctrl+V preserves selection until a split clipboard reply arrives" {
+    var session: ui.HostedTerminal = undefined;
+    try session.init(a);
+    defer session.deinit();
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+
+    // Split both the payload and the terminator across reads.
+    const payload: [17000][4]u8 = @splat("YWJj".*);
+    const expected: [17000][3]u8 = @splat("abc".*);
+    const chunks = [_][]const u8{
+        "", "\x1b[1;2H\x16", "\x1b]52;c;Y", std.mem.asBytes(&payload)[1..], "\x1b", "\\",
+    };
+    for (chunks, 0..) |chunk, i| {
+        try session.begin(&ctx, 30, 5, i * std.time.ns_per_s, chunk);
+        const result = ctx.inputText("Edit", "draft");
+        try t.expectEqual(i == chunks.len - 1, result.changed);
+        try t.expectEqualStrings(if (result.changed) std.mem.asBytes(&expected) else "draft", result.value);
+        try ctx.endFrame(&session.target);
+        const output = try session.outputBytes(false);
+        const requests: usize = if (i == 1) 1 else 0;
+        try t.expectEqual(requests, std.mem.count(u8, output, "\x1b]52;c;?\x1b\\"));
+    }
+}
+
 test "clipboard writes go to the current host immediately and survive resize before output" {
     var session: ui.HostedTerminal = undefined;
     try session.init(a);

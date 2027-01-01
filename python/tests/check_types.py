@@ -39,6 +39,7 @@ from slimtui import (
 
 def check_api(ctx: Context, fb: Framebuffer) -> None:
     assert_type(ctx.set_edit_binding("copy", Key.alt("c")), None)
+    assert_type(ctx.set_edit_binding("paste", None), None)
     assert_type(ctx.set_edit_binding("delete_to_start", None), None)
     theme = Style()
     theme.input_selection = CellStyle(fg=15, bg=25)

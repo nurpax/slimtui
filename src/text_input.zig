@@ -12,7 +12,7 @@ pub const Result = struct {
     value: []const u8,
     changed: bool,
     submitted: bool,
-    /// A failed clipboard write leaves the selection intact.
+    /// A failed clipboard write or paste request leaves the selection intact.
     clipboard_error: ?anyerror = null,
 };
 
@@ -21,6 +21,7 @@ pub const Result = struct {
 pub const EditBindings = struct {
     copy: ?Key = .ctrl('c'),
     cut: ?Key = .ctrl('x'),
+    paste: ?Key = .ctrl('v'),
     word_left: ?Key = .ctrl(.left),
     word_right: ?Key = .ctrl(.right),
     select_word_left: ?Key = .shift(Key.ctrl(.left)),
@@ -69,6 +70,7 @@ const Action = enum {
     delete,
     copy,
     cut,
+    paste,
     word_left,
     word_right,
     select_word_left,
@@ -216,6 +218,14 @@ pub fn edit(ctx: *Context, value: []const u8, caret: *Caret, events: []const Eve
                 caret.at_row_end = action == .line_end;
                 caret.preferred_column = null;
                 caret.anchor = null;
+                continue;
+            },
+            .paste => {
+                const host = ctx.clipboard orelse continue;
+                const request = host.request_paste orelse continue;
+                request(host.host) catch |err| {
+                    clipboard_error = err;
+                };
                 continue;
             },
             .copy, .cut => {

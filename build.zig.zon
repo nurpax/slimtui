@@ -6,8 +6,8 @@
     .fingerprint = 0x576a74c8b680b78b,
     .dependencies = .{
         .vaxis = .{
-            .url = "git+https://github.com/rockorager/libvaxis#7a264935316a88d83df92a8530a937475e576ba4",
-            .hash = "vaxis-0.6.0-BWNV_C91DgBgUTvdLGBOq51YMbcJTMpxSfkB7jIx3Scp",
+            .url = "git+https://github.com/rockorager/libvaxis#v0.6.0",
+            .hash = "vaxis-0.6.0-BWNV_HeFFwB50aGtOrfZCbolmzma5iEFHNtPMm7DGxi5",
         },
         .syntax = .{
             .lazy = true,

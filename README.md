@@ -128,6 +128,11 @@ environment where you installed slimtui.
 | Log viewer | [`python examples/log.py`](examples/log.py) | [`zig build log`](examples/log.zig) |
 | [Diff viewer](examples/diff/README.md) | | [`zig build diff`](examples/diff/main.zig) |
 
+To paste into a text field, use your terminal’s Paste command (usually
+Cmd+V on macOS or Ctrl+Shift+V on Linux). Ctrl+V also works if your terminal
+allows OSC 52 clipboard reads. See
+[editing shortcuts](docs/architecture.md#editing-text).
+
 Press Ctrl+C to quit a Zig example. Zig installs the executables in
 `zig-out/bin/`. To build without launching,
 run `zig build` for everything except the diff viewer or

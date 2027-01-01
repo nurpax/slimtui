@@ -71,7 +71,12 @@ pub fn deinit(self: *HostedTerminal) void {
 /// Encode into the host output stream now. A later resize may replace a
 /// pending clear, but must keep clipboard writes until the host drains them.
 pub fn copyToClipboard(self: *HostedTerminal, bytes: []const u8) !void {
-    try self.driver.copyToSystemClipboard(&self.output.writer, bytes, self.gpa);
+    try self.driver.copyToSystemClipboard(&self.output.writer, .{ .text = bytes }, null);
+    self.preserve_len = self.output.written().len;
+}
+
+pub fn requestPaste(self: *HostedTerminal) !void {
+    try self.driver.requestSystemClipboard(&self.output.writer, .text);
     self.preserve_len = self.output.written().len;
 }
 
@@ -107,7 +112,12 @@ fn decodeInput(self: *HostedTerminal, ctx: *Context, now: u64, bytes: []const u8
     var rest = self.input.items;
     var pending_wheel: ?Context.Event = null;
     while (try self.nextEvent(&rest, now)) |event| {
-        defer if (event == .paste) self.gpa.free(event.paste);
+        defer switch (event) {
+            .paste => |text| self.gpa.free(text),
+            .clipboard => |contents| contents.deinit(self.gpa),
+            .clipboard_types => |types| types.deinit(self.gpa),
+            else => {},
+        };
 
         // Flush before filtering input: even ignored motion ends a wheel run.
         if (pending_wheel) |*wheel| {
@@ -119,7 +129,8 @@ fn decodeInput(self: *HostedTerminal, ctx: *Context, now: u64, bytes: []const u8
         const signal = switch (event) {
             .key_press => |key| Terminal.keySignal(key),
             .mouse => |mouse| Terminal.mouseSignal(mouse) orelse continue,
-            .paste => |text| {
+            .paste, .clipboard => {
+                const text = if (event == .paste) event.paste else Terminal.clipboardText(event.clipboard) orelse continue;
                 try events.append(arena, .{ .paste = try arena.dupe(u8, text) });
                 continue;
             },
@@ -148,7 +159,14 @@ fn decodeInput(self: *HostedTerminal, ctx: *Context, now: u64, bytes: []const u8
         }
     }
     if (pending_wheel) |wheel| try events.append(arena, wheel);
-    if (rest.len > 64 * 1024) {
+    // Vaxis buffers split OSCs separately. Clipboard replies use its paste limit.
+    const limit = 64 * 1024;
+    const oversized_osc = if (self.parser.osc) |osc|
+        osc.bytes.items.len > limit and !std.mem.startsWith(u8, osc.bytes.items, "\x1b]52;")
+    else
+        false;
+    if (rest.len > limit or oversized_osc) {
+        self.parser.deinit();
         // Drop the rejected sequence so the next read starts with fresh input.
         self.input.clearAndFree(self.gpa);
         self.escape_deadline = null;
@@ -165,7 +183,7 @@ fn nextEvent(self: *HostedTerminal, rest: *[]u8, now: u64) !?vx.Event {
         const bytes = rest.*;
         // Give a split CSI/SS3 prefix one short grace period. A paste has its
         // own delimiter handling and must never produce an Escape key.
-        if (bytes.len == 1 and bytes[0] == 0x1b and self.parser.paste == null) {
+        if (bytes.len == 1 and bytes[0] == 0x1b and self.parser.paste == null and self.parser.osc == null) {
             const deadline = self.escape_deadline orelse now +| 25 * std.time.ns_per_ms;
             if (now < deadline) {
                 self.escape_deadline = deadline;

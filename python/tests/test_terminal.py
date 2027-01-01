@@ -287,6 +287,20 @@ asyncio.run(main())
         screen.until(b"done")
 
 
+def test_chat_ctrl_v_requests_clipboard_and_replaces_selection():
+    with terminal("examples/chat.py") as screen:
+        screen.until(b"Ready")
+        screen.send(b"draft")
+        screen.until(b"draft")
+        screen.send(b"\x1b[1;2H\x16")
+        screen.until(b"\x1b]52;c;?\x1b\\")
+        screen.send(b"\x1b]52;c;cGFzdGVk\x1b\\")
+        screen.until(b"pasted")
+        screen.send(b"\x1b[1;2H\x03")
+        screen.until(b"\x1b]52;c;cGFzdGVk\x1b\\")
+        screen.send(b"\x11")
+
+
 def test_chat_stream_and_multiline_prompt():
     with terminal("examples/chat.py") as screen:
         assert b"\x1b[>1u" in screen.until(b"Ready")

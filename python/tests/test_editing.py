@@ -185,3 +185,18 @@ def test_rebind_word_motion_and_cross_newline():
     assert value == "one"
     with ctx.frame(fb, [Key.ctrl(Key.left)]):
         assert ctx.shortcut(Key.ctrl(Key.left))
+
+
+def test_disabling_ctrl_v_leaves_terminal_paste_working():
+    ctx, fb = Context(), Framebuffer(20, 2)
+    with ctx.frame(fb):
+        ctx.input_text("Edit", "draft")
+    with ctx.frame(fb, [Key.shift(Key.home), Key.ctrl("v")]):
+        assert not ctx.shortcut(Key.ctrl("v"))
+        assert ctx.input_text("Edit", "draft").value == "draft"
+    ctx.set_edit_binding("paste", None)
+    with ctx.frame(fb, [Key.ctrl("v")]):
+        assert ctx.shortcut(Key.ctrl("v"))
+        ctx.input_text("Edit", "draft")
+    with ctx.frame(fb, [Event.paste("new")]):
+        assert ctx.input_text("Edit", "draft").value == "new"

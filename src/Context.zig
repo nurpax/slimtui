@@ -47,20 +47,38 @@ pub const Event = union(enum) {
     }
 };
 
-/// A frame borrows the host. The host must consume or copy the bytes before returning.
+/// The terminal runners supply this automatically. Custom hosts pass
+/// `.clipboard = Clipboard.init(&host)` to `beginFrame` and keep `host`
+/// alive until `endFrame` or `abortFrame`.
 pub const Clipboard = struct {
     host: *anyopaque,
     write: *const fn (*anyopaque, []const u8) anyerror!void,
+    request_paste: ?*const fn (*anyopaque) anyerror!void = null,
 
-    /// The host provides copyToClipboard(self, bytes) !void.
+    /// Implement `pub fn copyToClipboard(self: *Host, bytes: []const u8) !void`.
+    /// Consume or copy `bytes` before returning. Cut removes the selection
+    /// only if this call succeeds.
+    ///
+    /// Optionally implement `pub fn requestPaste(self: *Host) !void` to handle
+    /// Ctrl+V. Start the read and return. Pass `.{ .paste = text }` in a later
+    /// frame's `events` when the text arrives. `beginFrame` copies the text.
     pub fn init(host: anytype) Clipboard {
         const Adapter = struct {
             fn write(ptr: *anyopaque, bytes: []const u8) !void {
                 const sink: @TypeOf(host) = @ptrCast(@alignCast(ptr));
                 try sink.copyToClipboard(bytes);
             }
+
+            fn requestPaste(ptr: *anyopaque) !void {
+                const source: @TypeOf(host) = @ptrCast(@alignCast(ptr));
+                try source.requestPaste();
+            }
         };
-        return .{ .host = host, .write = Adapter.write };
+        return .{
+            .host = host,
+            .write = Adapter.write,
+            .request_paste = if (@hasDecl(@TypeOf(host.*), "requestPaste")) Adapter.requestPaste else null,
+        };
     }
 };
 
