@@ -211,3 +211,32 @@ def test_printable_edit_binding_keeps_multi_character_text_and_paste_literal(str
     with ctx.frame(fb, [stroke, Event.text("xy"), Event.paste("x")]):
         result = ctx.input_text_multiline("Edit", "draft", ctx.content_rect())
         assert result.value == "xyx"
+
+
+def test_multiline_ctrl_home_end_preserve_selection_anchor_across_rows():
+    ctx, fb = Context(), Framebuffer(6, 2)
+    ctx.quit_on_ctrl_c = False
+    copies = []
+    value = "abcdefgh\n猫xyz"
+    start, end = Key.ctrl(Key.home), Key.ctrl(Key.end)
+
+    def draw(ui):
+        assert not ui.shortcut(start)
+        assert not ui.shortcut(end)
+        ui.input_text_multiline("Edit", value, ui.content_rect())
+
+    ctx.replay(fb, draw, [
+        start, Key.right, Key.shift(end), Key.ctrl("c"),
+        Key.shift(start), Key.ctrl("c"), end, Key.ctrl("c"),
+    ], clipboard=copies.append)
+    assert copies == [value[1:], "a"]
+
+
+@pytest.mark.parametrize("key", [Key.ctrl(Key.home), Key.ctrl(Key.end)])
+def test_single_line_leaves_ctrl_home_end_for_application(key):
+    ctx, fb = Context(), Framebuffer(20, 2)
+    with ctx.frame(fb):
+        ctx.input_text("Edit", "abc")
+    with ctx.frame(fb, [key]):
+        assert ctx.shortcut(key)
+        ctx.input_text("Edit", "abc")

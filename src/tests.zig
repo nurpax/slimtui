@@ -3311,3 +3311,25 @@ test "modal area overrides the opening anchor and stays modal when empty" {
     ctx.endPopup();
     try ctx.endFrame(&fb);
 }
+
+test "terminal Ctrl+Home and Ctrl+End cross wrapped rows and explicit newlines" {
+    var session: ui.HostedTerminal = undefined;
+    try session.init(a);
+    defer session.deinit();
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    const value = "abcdefgh\n猫xyz";
+    try session.begin(&ctx, 6, 2, 0, "");
+    _ = ctx.inputTextMultiline("Edit", value, ctx.contentRect());
+    try ctx.endFrame(&session.target);
+
+    // Insert at both ends, then select in each direction and replace.
+    try session.begin(&ctx, 6, 2, 1, "\x1b[1;5H!\x1b[1;5F?");
+    const edited = ctx.inputTextMultiline("Edit", value, ctx.contentRect());
+    try t.expectEqualStrings("!" ++ value ++ "?", edited.value);
+    try ctx.endFrame(&session.target);
+    try session.begin(&ctx, 6, 2, 2, "\x1b[1;6Hfirst\x1b[1;5H\x1b[1;6Flast");
+    const replaced = ctx.inputTextMultiline("Edit", "!" ++ value ++ "?", ctx.contentRect());
+    try t.expectEqualStrings("last", replaced.value);
+    try ctx.endFrame(&session.target);
+}

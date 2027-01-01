@@ -145,6 +145,8 @@ for the same pattern with `item.shortcut(Key.left)`.
 Hold Shift with Left, Right, Home or End to select text. Multiline fields
 also support Shift+Up and Shift+Down. Up and Down remember the preferred
 column across short rows. Home and End move within the visible wrapped row.
+In multiline fields, Ctrl+Home and Ctrl+End jump to the beginning and end
+of the entire field. Hold Shift to extend the selection to either boundary.
 Typing or pasting replaces the selection. Backspace and Delete remove it.
 Selected text uses `input_selection`, including a highlighted cell for a
 selected newline. Copy preserves explicit line breaks and omits visual wraps.

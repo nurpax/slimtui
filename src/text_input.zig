@@ -47,6 +47,7 @@ pub const EditBindings = struct {
         return switch (key) {
             .left, .right, .home, .end, Key.shift(.left), Key.shift(.right), Key.shift(.home), Key.shift(.end) => .move,
             .up, .down, Key.shift(.up), Key.shift(.down) => if (multiline) .move else null,
+            Key.ctrl(.home), Key.ctrl(.end), Key.shift(Key.ctrl(.home)), Key.shift(Key.ctrl(.end)) => if (multiline) .move else null,
             .backspace => .backspace,
             .delete => .delete,
             .enter => .submit,
@@ -287,7 +288,12 @@ fn moveCaret(arena: Allocator, text: []const u8, caret: *Caret, layout: ?Layout,
     const pos = caret.pos;
     const anchor = caret.anchor orelse pos;
     if (base != .up and base != .down) caret.preferred_column = null;
-    if (layout != null and base != .left and base != .right) {
+    const row_move = switch (base) {
+        .up, .down => true,
+        .home, .end => !key.modifiers().ctrl,
+        else => false,
+    };
+    if (layout != null and row_move) {
         caret.pos = moveInRows(arena, text, caret, layout.?, base);
     } else {
         caret.at_row_end = false;
