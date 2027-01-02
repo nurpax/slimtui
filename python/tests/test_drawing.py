@@ -37,6 +37,37 @@ def test_pointer_capture_and_keyboard_activation_are_distinct():
     assert first.rect.width == 5 and not first.activated
 
 
+def test_toolbar_click_preserves_filter_caret_and_tab_wraps_through_results():
+    ctx, fb = Context(), Framebuffer(32, 6)
+    value = "abc"
+    clicks = []
+    results = None
+
+    def draw(ui):
+        nonlocal value, results
+        action = ui.invisible_button("action", width=6, tab_stop=False)
+        assert not action.focused and not action.activated
+        if action.clicked:
+            clicks.append("action")
+        value = ui.input_text("Filter", value, select_all_on_focus=False).value
+        with ui.child("results", focusable=True):
+            results = ui.get_item_id()
+            ui.text("Result")
+
+    ctx.replay(fb, draw, [Key.left])
+    field = ctx.get_id("Filter")
+    assert ctx.focused_id() == field
+    ctx.replay(fb, draw, [Event.mouse_down(1, 0), Event.mouse_up(1, 0), Event.text("x")])
+    assert clicks == ["action"] and value == "abxc"
+    assert ctx.focused_id() == field
+
+    for key in (Key.tab, Key.shift_tab):
+        ctx.replay(fb, draw, [key])
+        assert results is not None and ctx.focused_id() == results
+        ctx.replay(fb, draw, [key])
+        assert ctx.focused_id() == field
+
+
 def test_reserve_sizes_and_advances_without_a_tab_stop():
     ctx, fb = Context(), Framebuffer(18, 5)
     with ctx.frame(fb):

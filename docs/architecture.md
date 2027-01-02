@@ -145,6 +145,23 @@ The focused slider gets Left even though the page checks it first. Enter
 and Space still set `item.activated`. See the [Python sliders](../examples/colors.py)
 for the same pattern with `item.shortcut(Key.left)`.
 
+For toolbar buttons, checkboxes and invisible buttons, set `tab_stop` to
+false to leave keyboard focus in the current field or list. Tab, Shift+Tab
+and arrows skip these controls. Clicks and explicit shortcuts still work.
+
+```zig
+if (ctx.buttonEx("Save", .{ .shortcut = .ctrl('s'), .tab_stop = false })) try save();
+```
+
+```python
+if tui.button("Save", shortcut=Key.ctrl("s"), tab_stop=False):
+    save()
+```
+
+For custom drawing, use `invisibleButton` (Python `invisible_button`) with
+the same option. Bind the key with `ctx.shortcut` since `item.shortcut`
+requires the item to have focus.
+
 ## Editing text
 
 Hold Shift with Left, Right, Home or End to select text. Multiline fields

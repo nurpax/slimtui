@@ -90,8 +90,8 @@ StControlId control_id(const ControlId &id) {
     return {nullptr, &std::get<uint64_t>(*id)};
 }
 
-StControlOptions control_options(const ControlId &id, const Shortcut *shortcut) {
-    return {control_id(id), shortcut ? shortcut->key : 0};
+StControlOptions control_options(const ControlId &id, const Shortcut *shortcut, bool tab_stop) {
+    return {control_id(id), shortcut ? shortcut->key : 0, tab_stop};
 }
 
 StKey modifiers(bool shift, bool alt, bool ctrl, bool super, bool hyper, bool meta) {
@@ -817,11 +817,12 @@ NB_MODULE(_native, m) {
         .def("last_item", [](Context &c) {
             return Item{c.frame, c.frame->generation, st_last_item(c.active())};
         }, "Capture the last target for this draw. Inactive targets yield an inert handle.")
-        .def("invisible_button", [](Context &c, nb::str name, int32_t width, int32_t height) {
-            auto value = st_invisible_button(c.active(), utf8(name), width, height);
+        .def("invisible_button", [](Context &c, nb::str name, int32_t width, int32_t height, bool tab_stop) {
+            auto value = st_invisible_button(c.active(), utf8(name), width, height, tab_stop);
             return Interaction{{c.frame, c.frame->generation, value.item}, value};
-        }, "name"_a, nb::kw_only(), "width"_a = 0, "height"_a = 1,
-           "Reserve a focusable item. clicked reports a pointer click and activated reports Enter or Space.")
+        }, "name"_a, nb::kw_only(), "width"_a = 0, "height"_a = 1, "tab_stop"_a = true,
+           "Set tab_stop=False for a pointer target that leaves keyboard focus alone. "
+           "clicked reports a pointer click and activated reports Enter or Space.")
         .def("content_rect", [](Context &c) { return st_content_rect(c.active()); })
         .def("window_rect", [](Context &c) { return st_window_rect(c.active()); })
         .def("cursor_screen_pos", [](Context &c) {
@@ -974,12 +975,13 @@ NB_MODULE(_native, m) {
             return std::make_tuple(r.rect, r.clicked, r.activated);
         })
         .def("same_line", [](Context &c) { st_same_line(c.active()); })
-        .def("button", [](Context &c, const TextLike &text, const ControlId &id, const Shortcut *shortcut) {
+        .def("button", [](Context &c, const TextLike &text, const ControlId &id, const Shortcut *shortcut, bool tab_stop) {
             Label label(text);
-            auto opts = control_options(id, shortcut);
+            auto opts = control_options(id, shortcut, tab_stop);
             if (label.styled) return st_styled_button(c.active(), label.styled.get(), opts);
             return st_button_ex(c.active(), label.bytes(), opts);
-        }, "label"_a, nb::kw_only(), "id"_a = nb::none(), "shortcut"_a = nb::none())
+        }, "label"_a, nb::kw_only(), "id"_a = nb::none(), "shortcut"_a = nb::none(), "tab_stop"_a = true,
+           "Set tab_stop=False to keep clicks and the shortcut without taking keyboard focus.")
         .def("shortcut", [](Context &c, const Shortcut &key) {
             return st_shortcut(c.active(), key.key);
         }, "key"_a, "Bind in the current child or at the root of the active layer.")
@@ -1008,13 +1010,13 @@ NB_MODULE(_native, m) {
             return c.input_result(result);
         }, "label"_a, "value"_a, "width"_a, "max_bytes"_a, "area"_a.none(),
            "select_all_on_focus"_a, "select_all"_a, "id"_a.none())
-        .def("_checkbox", [](Context &c, const TextLike &text, bool value, const ControlId &id, const Shortcut *shortcut) {
+        .def("_checkbox", [](Context &c, const TextLike &text, bool value, const ControlId &id, const Shortcut *shortcut, bool tab_stop) {
             Label label(text);
-            auto opts = control_options(id, shortcut);
+            auto opts = control_options(id, shortcut, tab_stop);
             bool changed = label.styled ? st_styled_checkbox(c.active(), label.styled.get(), &value, opts)
                                         : st_checkbox_ex(c.active(), label.bytes(), &value, opts);
             return std::tuple{changed, value};
-        }, "label"_a, "value"_a, "id"_a.none(), "shortcut"_a.none())
+        }, "label"_a, "value"_a, "id"_a.none(), "shortcut"_a.none(), "tab_stop"_a)
         .def("push_id", [](Context &c, nb::str key) { st_push_id_str(c.active(), utf8(key)); }, "key"_a)
         .def("push_id", [](Context &c, uint64_t key) { st_push_id_int(c.active(), key); }, "key"_a)
         .def("pop_id", [](Context &c) { st_pop_id(c.active()); })

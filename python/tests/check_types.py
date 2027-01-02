@@ -63,6 +63,7 @@ def check_api(ctx: Context, fb: Framebuffer) -> None:
     assert_type(Key.tab, Event)
     with ctx.frame(fb, [Key.enter, Event.text("a")]) as frame:
         assert_type(frame, Context)
+        assert_type(ctx.invisible_button("toolbar", tab_stop=False), Interaction)
         item = ctx.invisible_button("sample", height=2)
         assert_type(item, Interaction)
         assert_type(ctx.last_item(), Item)
@@ -79,8 +80,8 @@ def check_api(ctx: Context, fb: Framebuffer) -> None:
         parts: list[TextLike] = [part, "main", Text(".zig")]
         title = Text(*parts)
         assert_type(ctx.text_width(title), int)
-        assert_type(ctx.button(title, id=1), bool)
-        assert_type(ctx.checkbox(part, True), CheckboxResult)
+        assert_type(ctx.button(title, id=1, tab_stop=False), bool)
+        assert_type(ctx.checkbox(part, True, tab_stop=False), CheckboxResult)
         assert_type(ListRow("file", title), ListRow)
         assert_type(ctx.line_from_column(item.rect, 0, title, column=1), bool)
         assert_type(draw.line_from_column(item.rect, 0, part, column=0), bool)

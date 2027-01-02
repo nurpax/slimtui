@@ -21,7 +21,12 @@ pub const PopupOptions = @import("window.zig").Options;
 pub const Key = @import("key.zig").Key;
 pub const context_menu_key: Key = .shift(.f10);
 pub const Cond = enum { always, once, appearing };
-pub const Options = struct { id: ?IdKey = null, shortcut: ?Key = null };
+pub const Options = struct {
+    id: ?IdKey = null,
+    shortcut: ?Key = null,
+    /// Set to false to keep clicks and `shortcut` without taking keyboard focus.
+    tab_stop: bool = true,
+};
 pub const InputOptions = struct { id: ?IdKey = null, area: ?grid.Rect = null, width: i32 = 16, max_bytes: ?usize = null, select_all_on_focus: bool = true, select_all: bool = false };
 pub const InputTextResult = field.Result;
 pub const FixedInputOptions = struct { id: ?IdKey = null, area: ?grid.Rect = null, width: i32 = 16, select_all_on_focus: bool = true, select_all: bool = false };
@@ -186,6 +191,7 @@ const Target = struct {
         }
     };
     group: ?Group = null,
+    pointer_only: bool,
     depth: usize,
     region: bool,
     owner: ?Id,
@@ -194,6 +200,10 @@ const Target = struct {
     bounds: grid.Rect,
     field_kind: FieldKind,
     list: ?struct { top: usize, height: usize, navigate_from: ?Id, selected_id: ?Id } = null,
+
+    fn isTabStop(self: *const Target) bool {
+        return !self.pointer_only and self.group == null;
+    }
 };
 
 pub fn drawList(self: *Context) *DrawList {
@@ -298,7 +308,7 @@ const Popup = struct {
 retained: std.ArrayList(Popup) = .empty,
 popups: std.ArrayList(Popup) = .empty,
 keyboard_targets: []const Target = &.{},
-has_embedded_targets: bool = false,
+has_pointer_only_targets: bool = false,
 
 gpa: Allocator,
 scratch: std.heap.ArenaAllocator,
@@ -549,10 +559,10 @@ pub fn beginFrame(self: *Context, input: FrameInput) void {
         popup.appearing = false;
     }
     self.keyboard_targets = self.previous.items;
-    if (self.popups.items.len != 0 or self.has_embedded_targets) {
+    if (self.popups.items.len != 0 or self.has_pointer_only_targets) {
         var eligible_targets: std.ArrayList(Target) = .empty;
         for (self.previous.items) |target| {
-            if (target.group == null and target.depth == self.popups.items.len) eligible_targets.append(arena, target) catch oom();
+            if (target.isTabStop() and target.depth == self.popups.items.len) eligible_targets.append(arena, target) catch oom();
         }
         self.keyboard_targets = eligible_targets.items;
     }
@@ -739,7 +749,9 @@ fn dispatch(self: *Context, event: Event) void {
             self.route.held_row = null;
             const target = self.hit(p);
             self.route.held = if (target) |item| item.id else null;
-            if (target) |item| self.route.focused = if (item.group) |group| group.surface else item.id;
+            if (target) |item| {
+                if (!item.pointer_only) self.route.focused = if (item.group) |group| group.surface else item.id;
+            }
         },
         .mouse_up => |p| {
             self.route.pointer = p;
@@ -784,7 +796,7 @@ pub fn endFrame(self: *Context, fb: *grid.Framebuffer) error{ UnbalancedScope, S
     }
 
     // A late shortcut can still claim the arrow. Commit only a submitted destination.
-    if (self.unclaimed != null and self.containsTarget(self.arrow_target)) {
+    if (self.unclaimed != null and self.hasTabStop(self.arrow_target)) {
         self.route.focused = self.arrow_target;
         self.route.caret = .{ .select_on_focus = true };
         if (self.arrow_paint) |paint| paint.list.focus_paint = paint;
@@ -821,11 +833,11 @@ pub fn endFrame(self: *Context, fb: *grid.Framebuffer) error{ UnbalancedScope, S
         self.children.put(self.gpa, frame.id, frame.state) catch oom();
     }
     // Discard all hit targets belonging to closed layers.
-    self.has_embedded_targets = false;
+    self.has_pointer_only_targets = false;
     var n: usize = 0;
     for (self.current.items) |target| {
         if (target.depth > self.popups.items.len) continue;
-        if (target.group != null) self.has_embedded_targets = true;
+        if (!target.isTabStop()) self.has_pointer_only_targets = true;
         self.current.items[n] = target;
         n += 1;
     }
@@ -837,10 +849,10 @@ pub fn endFrame(self: *Context, fb: *grid.Framebuffer) error{ UnbalancedScope, S
     }
     self.route.activate = null;
     self.route.release = null;
-    if (!self.containsTarget(self.route.focused)) {
+    if (!self.hasTabStop(self.route.focused)) {
         self.route.focused = null;
     } else self.route.resume_index = null;
-    if (!self.containsTarget(self.route.held)) self.route.held = null;
+    if (self.currentTarget(self.route.held) == null) self.route.held = null;
     // Give even a late shortcut a chance to bind Shift+Space. Reuse its
     // queue slot so the edit precedes any text already waiting behind it.
     if (self.unclaimed == Key.shift(.space) and self.route.focused == self.before.focused and
@@ -861,10 +873,15 @@ fn isTextField(targets: []const Target, id: ?Id) bool {
     return false;
 }
 
-fn containsTarget(self: *Context, id: ?Id) bool {
-    if (id == null) return false;
-    for (self.current.items) |item| if (item.depth == self.popups.items.len and item.id == id) return true;
-    return false;
+fn currentTarget(self: *const Context, id: ?Id) ?*const Target {
+    if (id == null) return null;
+    for (self.current.items) |*item| if (item.depth == self.popups.items.len and item.id == id) return item;
+    return null;
+}
+
+fn hasTabStop(self: *const Context, id: ?Id) bool {
+    const target = self.currentTarget(id) orelse return false;
+    return target.isTabStop();
 }
 
 /// The last submitted widget's scoped ID, including clipped and disabled items.
@@ -1094,6 +1111,7 @@ pub const Item = extern struct {
     /// Register on every draw. Only the focused item can receive the key.
     pub fn shortcut(self: Item, key: Key) bool {
         const submitted = self.target() orelse return false;
+        if (submitted.pointer_only) return false;
         return self.ctx.bindShortcut(.{ .owner = submitted.id, .kind = .item, .key = key.canonical() });
     }
 
@@ -1110,6 +1128,7 @@ pub const Item = extern struct {
     /// Right-click position or the first visible cell for Shift+F10.
     pub fn contextRequest(self: Item) ?grid.Point {
         const submitted = self.target() orelse return null;
+        if (submitted.pointer_only) return self.ctx.rightClickFor(submitted);
         const group = submitted.group;
         const owner = if (group != null and group.?.selected) group.?.surface else submitted.id;
         if (self.ctx.bindShortcut(.{ .owner = owner, .kind = .item, .key = context_menu_key }))
@@ -1406,7 +1425,7 @@ pub fn endSelectableGroup(self: *Context) SelectableResult {
     };
     self.advance(rect);
     var result: SelectableResult = .{ .rect = rect };
-    if (self.register(group.id, rect, .none) != .visible) return result;
+    if (self.register(group.id, rect, .{}) != .visible) return result;
     const target = &self.current.items[self.current.items.len - 1].group.?;
     if (self.active() and self.route.activate == group.id) {
         if (self.route.release) |p| result.clicked = rect.intersect(win.hit_clip).contains(p);
@@ -1443,10 +1462,7 @@ pub fn endChild(self: *Context) void {
 // Child layouts are finalized before late arrow navigation commits. Reveal
 // from the innermost child out, using the destination after each scroll.
 fn revealFocus(self: *Context) void {
-    const focused = self.route.focused orelse return;
-    const target = for (self.current.items) |item| {
-        if (item.depth == self.popups.items.len and item.id == focused) break item;
-    } else return;
+    const target = self.currentTarget(self.route.focused) orelse return;
     const owner = target.owner orelse return;
     var rect = target.layout;
     var current: ?*child.Frame = for (self.child_frames.items) |frame| {
@@ -1705,7 +1721,12 @@ fn canScrollTo(self: *const Context, bounds: grid.Rect, clipped: grid.Rect) bool
     return nav.width > 0 and nav.height > 0;
 }
 
-fn register(self: *Context, id: Id, bounds: grid.Rect, field_kind: FieldKind) Registration {
+const RegisterOptions = struct {
+    field_kind: FieldKind = .none,
+    tab_stop: bool = true,
+};
+
+fn register(self: *Context, id: Id, bounds: grid.Rect, opts: RegisterOptions) Registration {
     // Internal row IDs are claimed for diagnostics without becoming the last item.
     self.window.last_item_id = id;
     const unique = self.claimId(id, bounds);
@@ -1716,44 +1737,47 @@ fn register(self: *Context, id: Id, bounds: grid.Rect, field_kind: FieldKind) Re
     // Keep its unclipped layout for arrows and its visible cells for clicks.
     const visible = clipped.width != 0 and clipped.height != 0;
     self.window.last_item_visible = enabled and visible;
-    const eligible = enabled and (visible or self.canScrollTo(bounds, clipped));
+    const eligible = enabled and (visible or (opts.tab_stop and self.canScrollTo(bounds, clipped)));
     const request = self.focus_next;
     self.focus_next = null;
-    if (eligible) {
-        const group = Target.Group.forControl(pane, field_kind);
-        if (group == null and self.active()) if (request) |when| {
-            const set = switch (when) {
-                .always => true,
-                .appearing => self.appearing(),
-                .once => !(self.focused_once.getOrPut(self.gpa, id) catch oom()).found_existing,
-            };
-            if (set) {
-                self.arrow_target = null;
-                self.arrow_paint = null;
-            }
-            if (set and self.route.focused != id) {
-                self.window.list.focus_paint = null;
-                self.route.focused = id;
-                self.route.caret = .{ .select_on_focus = true };
-            }
-        };
-        self.current.append(self.gpa, .{
-            .id = id,
-            .group = group,
-            .bounds = clipped,
-            .layout = if (pane != null) bounds else clipped,
-            .owner = if (pane) |p| p.id else null,
-            .field_kind = field_kind,
-            .depth = self.window.depth,
-            .region = false,
-        }) catch oom();
-        if (group != null) return .visible;
-        self.window.tab_stop_count += 1;
-        if (self.active() and self.layerAppearing() and self.route.focused == null) self.route.focused = id;
-    }
-    if (self.active() and self.disabled and unique and self.route.focused == id)
+    if ((self.disabled or !opts.tab_stop) and unique and self.active() and self.route.focused == id)
         self.route.resume_index = self.window.tab_stop_count;
-    return if (eligible) .visible else if (enabled) .clipped else .inactive;
+    if (!eligible) return if (enabled) .clipped else .inactive;
+
+    const target: Target = .{
+        .id = id,
+        .group = Target.Group.forControl(pane, opts.field_kind),
+        .bounds = clipped,
+        .layout = if (pane != null) bounds else clipped,
+        .owner = if (pane) |p| p.id else null,
+        .field_kind = opts.field_kind,
+        .pointer_only = !opts.tab_stop,
+        .depth = self.window.depth,
+        .region = false,
+    };
+    self.current.append(self.gpa, target) catch oom();
+    if (!target.isTabStop()) return .visible;
+
+    self.window.tab_stop_count += 1;
+    if (!self.active()) return .visible;
+    if (request) |when| {
+        const set = switch (when) {
+            .always => true,
+            .appearing => self.appearing(),
+            .once => !(self.focused_once.getOrPut(self.gpa, id) catch oom()).found_existing,
+        };
+        if (set) {
+            self.arrow_target = null;
+            self.arrow_paint = null;
+        }
+        if (set and self.route.focused != id) {
+            self.window.list.focus_paint = null;
+            self.route.focused = id;
+            self.route.caret = .{ .select_on_focus = true };
+        }
+    }
+    if (self.layerAppearing() and self.route.focused == null) self.route.focused = id;
+    return .visible;
 }
 
 fn focusPaint(self: *Context, id: Id, style: grid.CellStyle) ?*FocusPaint {
@@ -1788,11 +1812,11 @@ fn control(self: *Context, label: anytype, opts: Options, check: ?*bool) bool {
         .width = if (box_only) 3 else std.math.lossyCast(i32, grid.width(caption, self.width_method) +| 4),
         .height = 1,
     };
-    const registration = self.register(id, bounds, .none);
+    const registration = self.register(id, bounds, .{ .tab_stop = opts.tab_stop });
     const eligible = registration == .visible;
     const bound = registration != .inactive and opts.shortcut != null and self.shortcut(opts.shortcut.?);
     const activated = bound or (self.active() and eligible and self.route.activate == id and
-        (if (self.route.release) |p| bounds.contains(p) and self.window.hit_clip.contains(p) else true));
+        (if (self.route.release) |p| bounds.contains(p) and self.window.hit_clip.contains(p) else opts.tab_stop));
     if (activated) {
         if (check) |v| v.* = !v.*;
     }
@@ -1803,7 +1827,7 @@ fn control(self: *Context, label: anytype, opts: Options, check: ?*bool) bool {
         (if (check != null) self.style.checkbox_active else self.style.button_active)
     else if (check != null) self.style.checkbox else self.style.button;
     const focused = if (check != null) self.style.checkbox_focused else self.style.button_focused;
-    const paint = if (eligible and !pressed) self.focusPaint(id, focused) else null;
+    const paint = if (eligible and opts.tab_stop and !pressed) self.focusPaint(id, focused) else null;
     const draw = &self.window.list;
     if (box_only) {
         draw.record(self.window.cursor, if (check.?.*) "[x]" else "[ ]", style);
@@ -1879,7 +1903,7 @@ pub fn inputTextEx(self: *Context, label: []const u8, value: []const u8, opts: I
         .width = prefix_width +| std.math.clamp(opts.width, 0, available),
         .height = 1,
     };
-    const eligible = self.register(id, bounds, .single) == .visible;
+    const eligible = self.register(id, bounds, .{ .field_kind = .single }) == .visible;
     const focused = self.active() and eligible and self.route.focused == id;
     const route = self.windowRoute();
     var caret = if (route.focused == id) route.caret else field.Caret{};
@@ -1948,7 +1972,7 @@ pub fn wrapTextAlloc(self: *const Context, allocator: Allocator, bytes: []const 
 pub fn inputTextMultiline(self: *Context, name: []const u8, value: []const u8, area: grid.Rect) InputTextResult {
     const arena = self.scratch.allocator();
     const id = self.getId(.{ .str = name });
-    const eligible = self.register(id, area, .multiline) == .visible;
+    const eligible = self.register(id, area, .{ .field_kind = .multiline }) == .visible;
     const focused = eligible and self.active() and self.route.focused == id;
     var caret = if (focused) self.route.caret else field.Caret{};
     // Leave one cell for the insertion point at the end of a full row.
@@ -2167,14 +2191,21 @@ pub const Interaction = struct {
     }
 };
 
-/// Reserve a focusable item without painting it. Mouse offsets are relative to
+pub const InvisibleButtonOptions = struct {
+    width: i32 = 0,
+    height: i32 = 1,
+    /// Set to false for a pointer target that leaves keyboard focus alone.
+    tab_stop: bool = true,
+};
+
+/// Reserve an item without painting it. Mouse offsets are relative to
 /// the unclipped rectangle, even on release outside it. Hover uses the last
 /// reported pointer position. Enter and Space set activated.
 /// Only a pointer release inside the item sets clicked.
-pub fn invisibleButton(self: *Context, name: []const u8, opts: ReserveOptions) Interaction {
-    const rect = self.reserve(opts);
+pub fn invisibleButton(self: *Context, name: []const u8, opts: InvisibleButtonOptions) Interaction {
+    const rect = self.reserve(.{ .width = opts.width, .height = opts.height });
     const id = self.getId(.{ .str = name });
-    if (self.register(id, rect, .none) != .visible or !self.active()) return .{ .item = self.lastItem(), .rect = rect };
+    if (self.register(id, rect, .{ .tab_stop = opts.tab_stop }) != .visible or !self.active()) return .{ .item = self.lastItem(), .rect = rect };
 
     const held = self.route.held == id;
     const event = self.transition;
@@ -2183,14 +2214,14 @@ pub fn invisibleButton(self: *Context, name: []const u8, opts: ReserveOptions) I
     return .{
         .item = self.lastItem(),
         .rect = rect,
-        .focused = self.route.focused == id,
+        .focused = opts.tab_stop and self.route.focused == id,
         .hovered = inside,
         .pressed = held and event != null and event.? == .mouse_down,
         .held = held,
         .dragged = held and event != null and event.? == .mouse_drag,
         .released = self.before.held == id and event != null and event.? == .mouse_up,
         .clicked = self.route.activate == id and self.route.release != null and inside,
-        .activated = self.route.activate == id and self.route.release == null,
+        .activated = opts.tab_stop and self.route.activate == id and self.route.release == null,
         .mouse_x = if (pointer) |p| p.x -| rect.x else 0,
         .mouse_y = if (pointer) |p| p.y -| rect.y else 0,
     };
@@ -2200,7 +2231,7 @@ pub fn invisibleButton(self: *Context, name: []const u8, opts: ReserveOptions) I
 /// The caller draws its focus indicator and handles keys while focused.
 pub fn focusRegion(self: *Context, name: []const u8, area: grid.Rect) bool {
     const id = self.getId(.{ .str = name });
-    if (self.register(id, area, .none) != .visible) return false;
+    if (self.register(id, area, .{}) != .visible) return false;
     self.current.items[self.current.items.len - 1].region = true;
     return self.active() and self.focusedId() == id;
 }
@@ -2224,7 +2255,7 @@ pub fn list(self: *Context, name: []const u8, area: grid.Rect, rows: []const pan
             break;
         }
     }
-    const eligible = self.register(id, area, .none) == .visible;
+    const eligible = self.register(id, area, .{}) == .visible;
     const nav = if (self.navigation) |n| if (n.target == id) n.key else null else null;
     var options = opts;
     options.reveal = reveal;

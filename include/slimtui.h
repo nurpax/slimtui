@@ -94,7 +94,7 @@ typedef struct {
     const char *str_id;
     const uint64_t *int_id;
 } StControlId;
-typedef struct { StControlId id; StKey shortcut; } StControlOptions;
+typedef struct { StControlId id; StKey shortcut; bool tab_stop; } StControlOptions;
 bool st_button_ex(StContext *, const char *label, StControlOptions options);
 bool st_checkbox_ex(StContext *, const char *label, bool *value, StControlOptions options);
 /* Named shortcuts accept key events except Tab and Shift+Tab. */
@@ -175,7 +175,7 @@ typedef struct {
     int32_t mouse_x, mouse_y;
 } StInteraction;
 StRect st_reserve(StContext *, int32_t width, int32_t height);
-StInteraction st_invisible_button(StContext *, const char *name, int32_t width, int32_t height);
+StInteraction st_invisible_button(StContext *, const char *name, int32_t width, int32_t height, bool tab_stop);
 StRect st_available_rect(const StContext *);
 
 /* Borrowed until frame end or abort. Drawing uses the list's current clip. */

@@ -229,11 +229,13 @@ const ControlId = extern struct {
 const ControlOptions = extern struct {
     id: ControlId,
     shortcut: u32,
+    tab_stop: bool,
 
     fn decode(opts: ControlOptions) Context.Options {
         return .{
             .id = opts.id.decode(),
             .shortcut = if (opts.shortcut == 0) null else tui.Key.decode(opts.shortcut),
+            .tab_stop = opts.tab_stop,
         };
     }
 };
@@ -519,8 +521,8 @@ const Interaction = extern struct {
 export fn st_reserve(ctx: *Context, width: i32, height: i32) Rect {
     return .from(ctx.reserve(.{ .width = width, .height = height }));
 }
-export fn st_invisible_button(ctx: *Context, name: [*:0]const u8, width: i32, height: i32) Interaction {
-    const item = ctx.invisibleButton(std.mem.span(name), .{ .width = width, .height = height });
+export fn st_invisible_button(ctx: *Context, name: [*:0]const u8, width: i32, height: i32, tab_stop: bool) Interaction {
+    const item = ctx.invisibleButton(std.mem.span(name), .{ .width = width, .height = height, .tab_stop = tab_stop });
     return .{
         .item = item.item,
         .rect = .from(item.rect),

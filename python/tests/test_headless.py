@@ -170,6 +170,36 @@ def test_checkbox_shortcut_toggles_once_and_respects_disabled(styled):
     assert changes == [True, False]
 
 
+@pytest.mark.parametrize("styled", [True, False])
+def test_toolbar_buttons_and_checkboxes_preserve_text_focus(styled):
+    from slimtui import Span
+
+    ctx, fb = Context(), Framebuffer(32, 3)
+    save = Span("Save", bold=True) if styled else "Save"
+    flag = Span("Flag", bold=True) if styled else "Flag"
+    value, checked = "", False
+    actions = []
+
+    def draw(ui):
+        nonlocal value, checked
+        if ui.button(save, id=1, shortcut=Key.ctrl("s"), tab_stop=False):
+            actions.append("save")
+        changed, checked = ui.checkbox(flag, checked, id=2, shortcut=Key.ctrl("f"), tab_stop=False)
+        if changed:
+            actions.append(checked)
+        value = ui.input_text("Query", value).value
+
+    ctx.replay(fb, draw, [Key.shift_tab, Key.ctrl("s"), Key.ctrl("f")])
+    assert actions == ["save", True]
+    assert ctx.focused_id() == ctx.get_id("Query")
+    for item in (1, 2):
+        ctx.replay(fb, draw, ctx.click_widget(ctx.get_id(item)))
+        assert ctx.focused_id() == ctx.get_id("Query")
+    ctx.replay(fb, draw, [Event.text("x")])
+    assert actions == ["save", True, "save", False]
+    assert value == "x"
+
+
 def test_control_id_limits_and_shared_namespace():
     ctx, fb = Context(), Framebuffer(16, 3)
     with ctx.frame(fb):

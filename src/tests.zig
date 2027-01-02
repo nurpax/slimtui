@@ -2021,6 +2021,117 @@ test "primary press belongs to the clipped child surface or its control once" {
     }
 }
 
+test "toolbar buttons accept clicks and shortcuts while Enter stays with the focused control" {
+    const App = struct {
+        saves: usize = 0,
+        checked: bool = false,
+        submits: usize = 0,
+
+        fn draw(self: *@This(), ctx: *ui.Context) void {
+            if (ctx.buttonEx("Save", .{ .tab_stop = false, .shortcut = .ctrl('s') })) self.saves += 1;
+            _ = ctx.checkboxEx("Flag", &self.checked, .{ .tab_stop = false, .shortcut = .ctrl('f') });
+            if (ctx.button("Submit")) self.submits += 1;
+        }
+    };
+    var app: App = .{};
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 20, 3);
+    defer fb.deinit();
+
+    try ctx.replay(&fb, &app, App.draw, .{ .events = &.{ .press(.ctrl('s')), .press(.ctrl('f')) } });
+    try t.expectEqual(1, app.saves);
+    try t.expect(app.checked);
+    const save = try ctx.clickWidget(ctx.getId(.{ .str = "Save" }));
+    const flag = try ctx.clickWidget(ctx.getId(.{ .str = "Flag" }));
+    try ctx.replay(&fb, &app, App.draw, .{ .events = &.{
+        save[0], save[1], flag[0], flag[1], .press(.tab), .press(.enter),
+    } });
+    try t.expectEqual(2, app.saves);
+    try t.expect(!app.checked);
+    try t.expectEqual(1, app.submits);
+    try t.expectEqual(ctx.getId(.{ .str = "Submit" }), ctx.focusedId());
+}
+
+test "a pointer-only button keeps mouse capture without taking keyboard focus" {
+    const App = struct {
+        presses: usize = 0,
+        drags: usize = 0,
+        releases: usize = 0,
+        clicks: usize = 0,
+        menu: usize = 0,
+
+        fn draw(self: *@This(), ctx: *ui.Context) !void {
+            const item = ctx.invisibleButton("toolbar", .{ .width = 6, .tab_stop = false });
+            try t.expect(!item.focused and !item.activated and !item.shortcut(.left));
+            if (item.pressed) self.presses += 1;
+            if (item.dragged) {
+                try t.expect(item.held and !item.hovered);
+                self.drags += 1;
+            }
+            if (item.released) self.releases += 1;
+            if (item.clicked) self.clicks += 1;
+            if (item.contextRequest() != null) self.menu += 1;
+            _ = ctx.button("first");
+            _ = ctx.button("last");
+        }
+    };
+    var app: App = .{};
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 20, 3);
+    defer fb.deinit();
+    try ctx.replay(&fb, &app, App.draw, .{});
+    const first = ctx.getId(.{ .str = "first" });
+    const last = ctx.getId(.{ .str = "last" });
+    try t.expectEqual(first, ctx.focusedId());
+    try ctx.replay(&fb, &app, App.draw, .{ .events = &.{.press(.up)} });
+    try t.expectEqual(first, ctx.focusedId());
+    try ctx.replay(&fb, &app, App.draw, .{ .events = &.{.press(.shift(.tab))} });
+    try t.expectEqual(last, ctx.focusedId());
+    const click = try ctx.clickWidget(ctx.getId(.{ .str = "toolbar" }));
+    const point = click[0].mouse_down;
+    const outside: ui.Point = .{ .x = 10, .y = 0 };
+    try ctx.replay(&fb, &app, App.draw, .{ .events = &.{
+        click[0],                 click[1],
+        click[0],                 .{ .mouse_drag = outside },
+        .{ .mouse_up = outside }, .{ .right_down = point },
+        .{ .right_up = point },
+    } });
+    try t.expectEqual(2, app.presses);
+    try t.expectEqual(1, app.drags);
+    try t.expectEqual(2, app.releases);
+    try t.expectEqual(1, app.clicks);
+    try t.expectEqual(1, app.menu);
+    try t.expectEqual(last, ctx.focusedId());
+    try ctx.replay(&fb, &app, App.draw, .{ .events = &.{.press(.tab)} });
+    try t.expectEqual(first, ctx.focusedId());
+}
+
+test "removing a tab stop resumes traversal from its position" {
+    const App = struct {
+        fn draw(stop: bool, ctx: *ui.Context) !void {
+            _ = ctx.button("first");
+            ctx.focusNextItem(.once);
+            const item = ctx.invisibleButton("middle", .{ .tab_stop = stop });
+            try t.expectEqual(stop, item.focused);
+            try t.expect(!item.activated);
+            _ = ctx.button("last");
+        }
+    };
+    for ([_]ui.Key{ .tab, .shift(.tab) }) |key| {
+        var ctx: ui.Context = .init(a);
+        defer ctx.deinit();
+        var fb: ui.Framebuffer = try .init(a, 20, 3);
+        defer fb.deinit();
+        try ctx.replay(&fb, true, App.draw, .{});
+        try ctx.replay(&fb, false, App.draw, .{ .events = &.{.press(.enter)} });
+        try t.expect(ctx.focusedId() == null);
+        try ctx.replay(&fb, false, App.draw, .{ .events = &.{.press(key)} });
+        try t.expectEqual(ctx.getId(.{ .str = if (key == .tab) "last" else "first" }), ctx.focusedId());
+    }
+}
+
 test "invisible button owns a drag through outside release and preserves relative coordinates" {
     var ctx: ui.Context = .init(a);
     defer ctx.deinit();

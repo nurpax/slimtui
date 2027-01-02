@@ -399,9 +399,13 @@ class Context(_native.Context):
 
     def checkbox(
         self, label: TextLike, value: bool, *, id: str | int | None = None, shortcut: Shortcut | None = None,
+        tab_stop: bool = True,
     ) -> CheckboxResult:
-        """Toggle by click, keyboard activation or a shortcut in the current scope."""
-        return CheckboxResult(*self._checkbox(label, value, id, shortcut))
+        """Toggle by click, keyboard activation or a shortcut in the current scope.
+
+        Set tab_stop=False to keep clicks and the shortcut without taking keyboard focus.
+        """
+        return CheckboxResult(*self._checkbox(label, value, id, shortcut, tab_stop))
 
     @contextmanager
     def frame(
