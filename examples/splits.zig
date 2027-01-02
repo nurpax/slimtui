@@ -78,14 +78,7 @@ test "arrow movement preserves focus and separates aligned junctions" {
         .{ .event = .press(.left), .pane = "B", .x = 20, .y = 5 },
     };
     for (steps) |step| {
-        var events: []const tui.Event = if (step.event) |e| &.{e} else &.{};
-        while (true) {
-            ctx.beginFrame(.{ .size = fb.size(), .events = events });
-            demo.draw(&ctx);
-            try ctx.endFrame(&fb);
-            if (!ctx.framePending()) break;
-            events = &.{};
-        }
+        try ctx.replay(&fb, &demo, Demo.draw, .{ .events = if (step.event) |e| &.{e} else &.{} });
         try t.expectEqual(ctx.getId(.{ .str = step.pane }), ctx.focusedId().?);
         try t.expectEqualStrings(if (step.x == 20) "┼" else "┬", fb.cell(20, step.y).?.char.grapheme);
         if (step.x != 20) try t.expectEqualStrings("┴", fb.cell(step.x, step.y).?.char.grapheme);

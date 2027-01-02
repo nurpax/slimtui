@@ -142,7 +142,7 @@ fn beginNext(terminal: anytype, ctx: *Context) !bool {
     var events: [1]Context.Event = undefined;
     var count: usize = 0;
     if (!terminal.redraw and !ctx.hasPendingInput()) {
-        // Drain ready terminal events before the single follow-up draw.
+        // Poll without waiting when a redraw is due.
         const deadline = if (ctx.framePending()) @as(?u64, 0) else ctx.nextWake();
         while (true) {
             events[0] = switch (try terminal.waitUntil(deadline) orelse break) {

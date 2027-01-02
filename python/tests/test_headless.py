@@ -24,10 +24,10 @@ def test_key_queue_and_results():
             ctx.text(str(value))
         values.append(value)
         assert fb.row_text(2) == str(value).ljust(32)
-        if not ctx.has_pending_input():
+        if not ctx.frame_pending():
             break
         events = []
-    assert values == [0, 0, 0, 10, 20, 20, 10]
+    assert values == [0, 0, 0, 0, 0, 10, 10, 20, 20, 20, 20, 10, 10]
 
 
 def test_duplicate_ids_and_mouse_release():
@@ -43,10 +43,14 @@ def test_duplicate_ids_and_mouse_release():
     assert conflict.id == ctx.focused_id()
     assert (conflict.first.y, conflict.duplicate.y, conflict.first.width) == (0, 1, 5)
     assert draw([Key.enter]) == (True, False)
-    assert draw(click) == draw() == (False, False)
+    assert draw() == (False, False)
+    assert draw(click) == (False, False)
+    assert draw() == (False, False)  # Still held
+    assert draw() == (False, False)  # Release on duplicate
     assert draw(second="A##other") == (False, False)
     assert ctx.id_conflicts() == []
     assert draw(click, "A##other") == (False, False)
+    assert draw(second="A##other") == (False, False)  # Still held
     assert draw(second="A##other") == (False, True)
     assert conflict.duplicate.y == 1
 
@@ -109,6 +113,9 @@ def test_explicit_control_ids_follow_focus_and_keep_literal_labels():
         ctx.checkbox("New flag", False, id=42)
         assert ctx.get_item_id() == checkbox
 
+    with ctx.frame(fb):
+        ctx.button("Save changes", id="42")
+        ctx.checkbox("New flag", False, id=42)
     with ctx.frame(fb, [Key.ctrl("s")]):
         ctx.checkbox("New flag", False, id=42)
         assert ctx.button("Save", id="42", shortcut=Key.ctrl("s"))
@@ -131,8 +138,7 @@ def test_input_id_keeps_caret_when_label_changes(key, use_area):
 
     with ctx.frame(fb):
         draw("Find")
-    with ctx.frame(fb, [Key.left]):
-        draw("Find")
+    ctx.replay(fb, lambda ui: draw("Find"), [Key.left])
     with ctx.frame(fb, [Event.text("x")]):
         draw("Search##literal")
     assert value == "abxc"
@@ -233,15 +239,20 @@ def test_enter_has_one_owner_in_both_orders(button_first):
     draw("")
     if button_first:
         draw("", [Key.tab])
+        draw("")
     focus = ctx.focused_id()
     first, clicked = draw("", [Event.text("foo"), Key.backspace, Event.text("r"), Key.enter, Key.enter])
     assert first.value == "for" and first.changed and first.submitted
     assert not clicked and ctx.has_pending_input()
+    idle, clicked = draw(first.value)
+    assert not idle.submitted and not clicked
     second, clicked = draw(first.value)
     assert not second.changed and second.submitted and not clicked
     assert ctx.focused_id() == focus
     assert not ctx.has_pending_input()
+    draw(second.value)
     draw(second.value, [Key.tab])
+    draw(second.value)
     result, clicked = draw(second.value, [Key.enter])
     assert clicked and not result.submitted
 
@@ -254,6 +265,8 @@ def test_paste_and_unicode_results_survive_redraw_and_teardown():
         saved = ctx.input_text("Find", "")
         ctx.input_text("Other", "x" * 10000)
     assert saved.changed and not saved.submitted and saved.value == "猫 é"
+    with ctx.frame(fb):
+        ctx.input_text("Find", saved.value)
     with ctx.frame(fb, [Key.backspace, Key.home, Key.delete, Key.end, Event.text("Ω")]):
         result = ctx.input_text("Find", saved.value)
     assert result.value == " Ω"
@@ -271,10 +284,14 @@ def test_shortcuts_consume_once_and_escape_preserves_text():
         result = ctx.input_text("Find", "needle")
         assert result.value == "needle" and not result.submitted and not result.changed
     with ctx.frame(fb):
+        ctx.input_text("Find", "needle")
+    with ctx.frame(fb):
         with ctx.disabled():
             assert not ctx.button("Disabled", shortcut=Key.ctrl("s"))
         assert ctx.button("Save", shortcut=Key.ctrl("s"))
         assert not ctx.shortcut(Key.ctrl("s"))
+    with ctx.frame(fb):
+        assert not ctx.shortcut(Key.ctrl("f"))
     with ctx.frame(fb):
         assert ctx.shortcut(Key.ctrl("f"))
         assert not ctx.shortcut(Key.ctrl("f"))
@@ -299,6 +316,9 @@ def test_palette_shortcut_keeps_typing_focus(first):
         assert not ctx.shortcut(Key.down)
     assert ctx.focused_id() == query
     with ctx.frame(fb):
+        ctx.input_text("Query", "")
+        ctx.button("Other")
+    with ctx.frame(fb):
         assert ctx.input_text("Query", "").value == "x"
         ctx.button("Other")
 
@@ -310,6 +330,8 @@ def test_arrow_button_shortcut_and_editor_precedence():
     with ctx.frame(fb, [Key.left, Event.text("!"), Key.down]):
         assert not ctx.button("Before", shortcut=Key.left)
         assert ctx.input_text("Query", "ab").value == "a!b"
+    with ctx.frame(fb):
+        ctx.input_text("Query", "a!b")
     with ctx.frame(fb):
         assert ctx.button("Before", shortcut=Key.down)
         assert not ctx.shortcut(Key.down)
@@ -453,10 +475,64 @@ def test_child_press_and_frame_input():
             frames.append((ui.had_input(), ui.item_mouse_press()))
 
     ctx.replay(fb, draw, [Event.mouse_down(4, 2), Event.mouse_up(4, 2)])
-    assert frames == [(False, None), (True, (4, 2)), (True, None), (False, None)]
+    assert frames == [(False, None), (True, (4, 2)), (False, None), (True, None), (False, None)]
 
 
-def test_replay_drains_then_draws_once_including_unhandled_input():
+@pytest.mark.parametrize("batched", [False, True])
+def test_child_shortcuts_follow_the_current_branch(batched):
+    ctx, fb = Context(), Framebuffer(20, 4)
+    seen = []
+
+    def draw(ui):
+        if ui.shortcut(Key.end):
+            seen.append("root")
+        with ui.child("list", focusable=True):
+            if ui.shortcut(Key.down):
+                seen.append("down")
+            elif len(seen) < 2 and ui.shortcut(Key.end):
+                seen.append("end")
+
+    keys = [Key.down, Key.end, Key.end]
+    batches = [keys] if batched else [[key] for key in keys]
+    for batch in batches:
+        ctx.replay(fb, draw, batch)
+    assert seen == ["down", "end", "root"]
+
+
+def test_input_arriving_during_redraw_waits_for_the_next_draw():
+    ctx, fb = Context(), Framebuffer(20, 2)
+    with ctx.frame(fb):
+        ctx.button("Step")
+    with ctx.frame(fb, [Key.enter]):
+        assert ctx.button("Step")
+    with ctx.frame(fb, [Key.enter]):
+        assert not ctx.had_input() and ctx.has_pending_input()
+        assert not ctx.button("Step")
+    with ctx.frame(fb):
+        assert ctx.button("Step")
+        assert not ctx.has_pending_input()
+
+
+def test_new_editor_receives_queued_text_in_one_edit():
+    ctx, fb = Context(), Framebuffer(20, 4)
+    edits = []
+    editing = False
+
+    def draw(ui):
+        nonlocal editing
+        if editing:
+            ui.focus_next_item()
+            result = ui.input_text("Edit", edits[-1] if edits else "")
+            if result.changed:
+                edits.append(result.value)
+        elif ui.shortcut(Key.char("e")):
+            editing = True
+
+    ctx.replay(fb, draw, [Key.char("e"), Event.text("a"), Event.text("b")])
+    assert edits == ["ab"]
+
+
+def test_replay_settles_after_each_transition_including_unhandled_input():
     ctx, fb = Context(), Framebuffer(20, 2)
     count = 0
     frames = []
@@ -469,7 +545,7 @@ def test_replay_drains_then_draws_once_including_unhandled_input():
             count += 1
 
     ctx.replay(fb, draw, [Key.enter, Key.enter, Key.f5])
-    assert frames == [0, 0, 1, 2, 2]
+    assert frames == [0, 0, 1, 1, 2, 2, 2]
     assert fb.row_text(0).strip() == "Count: 2"
     assert not ctx.frame_pending()
     with ctx.frame(fb, [Key.enter]):
@@ -578,6 +654,8 @@ def test_packed_shortcuts_use_the_same_stroke_for_injection_buttons_and_routing(
             assert ctx.button("Action", shortcut=expected)
             assert not ctx.shortcut(expected)
             assert ctx.input_text("Query", "").value == ""
+        with ctx.frame(fb):
+            ctx.input_text("Query", "")
 
     with ctx.frame(fb, [Key.shift("q"), Key.char("猫"), Event.paste("abc")]):
         assert not ctx.shortcut(Key.shift("q"))

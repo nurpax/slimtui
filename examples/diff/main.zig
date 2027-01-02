@@ -550,15 +550,16 @@ fn frame(app: *App, ctx: *tui.Context, fb: *tui.Framebuffer, event: ?tui.Event) 
 }
 
 fn frameWithClipboard(app: *App, ctx: *tui.Context, fb: *tui.Framebuffer, event: ?tui.Event, clipboard: ?tui.Clipboard) !void {
-    var events: []const tui.Event = if (event) |e| &.{e} else &.{};
-    while (true) {
-        ctx.beginFrame(.{ .size = fb.size(), .events = events, .clipboard = clipboard });
-        try app.draw(ctx, fb.size());
-        try ctx.endFrame(fb);
-        try std.testing.expectEqual(0, ctx.idConflicts().len);
-        if (!ctx.framePending()) break;
-        events = &.{};
-    }
+    try ctx.replay(fb, app, drawTest, .{
+        .events = if (event) |e| &.{e} else &.{},
+        .clipboard = clipboard,
+    });
+}
+
+fn drawTest(app: *App, ctx: *tui.Context) !void {
+    const area = ctx.contentRect();
+    try app.draw(ctx, .{ .width = area.width, .height = area.height });
+    try std.testing.expectEqual(0, ctx.idConflicts().len);
 }
 
 test "preview click, keyboard navigation, wheel, divider drag and Tab share focus" {

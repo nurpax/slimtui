@@ -458,6 +458,36 @@ pub fn framePending(self: *const Context) bool {
     return !self.quit and (!self.started or self.follow_up or self.hasPendingInput());
 }
 
+pub const ReplayOptions = struct {
+    events: []const Event = &.{},
+    now: u64 = 0,
+    clipboard: ?Clipboard = null,
+};
+
+/// Draw at a fixed time until immediate work is drained or the app quits.
+/// Calls `draw(app, ctx)` once per frame. It may return `void` or `!void`.
+/// The events are submitted once. The clipboard host must outlive the call.
+pub fn replay(self: *Context, fb: *grid.Framebuffer, app: anytype, comptime draw: anytype, opts: ReplayOptions) !void {
+    var events = opts.events;
+    while (!self.quitRequested()) {
+        self.beginFrame(.{
+            .size = fb.size(),
+            .width_method = fb.screen.width_method,
+            .events = events,
+            .now = opts.now,
+            .clipboard = opts.clipboard,
+        });
+        {
+            errdefer self.abortFrame();
+            const result = draw(app, self);
+            if (@TypeOf(result) != void) try result;
+        }
+        try self.endFrame(fb);
+        if (!self.framePending()) break;
+        events = &.{};
+    }
+}
+
 /// Earliest requested time in nanoseconds on the same clock as FrameInput.now.
 pub fn nextWake(self: *const Context) ?u64 {
     return self.deadline;
@@ -490,6 +520,8 @@ fn freeEvent(self: *Context, event: Event) void {
     }
 }
 
+/// Queue incoming events. The initial draw and the draw after each input
+/// transition consume no events. Use `framePending()` to drain pending work.
 pub fn beginFrame(self: *Context, input: FrameInput) void {
     std.debug.assert(!self.in_frame);
     self.in_frame = true;
@@ -549,10 +581,9 @@ pub fn beginFrame(self: *Context, input: FrameInput) void {
         else => event,
     }) catch oom();
     self.before = self.route;
-    // Every path through the input block consumes at least one transition.
-    self.had_input = self.started and self.hasPendingInput();
-    // Input schedules a final draw. Focus and layout changes can also
-    // request one during drawing without changing hadInput().
+    // Let the application submit the resulting controls and shortcuts before
+    // routing the next transition. Layout redraws alone must not block input.
+    self.had_input = self.started and !self.had_input and self.hasPendingInput();
     self.follow_up = self.had_input;
     if (self.had_input) {
         const first = self.queue.items[self.head];

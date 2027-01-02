@@ -31,10 +31,7 @@ def test_directory_summary_and_parent_navigation(tmp_path):
         assert app.path == tmp_path
         assert app.current.name == "sub"
     ctx.replay(fb, app.draw, [Key.enter, Key.enter])
-    # The second queued Enter targeted the old list. Only a fresh Enter
-    # should activate the newly displayed selection.
-    assert app.path == sub
-    ctx.replay(fb, app.draw, [Key.enter])
+    assert app.path == sub / "nested"
     assert app.current is None
     assert "Empty directory" in fb.row_text(1)
     ctx.replay(fb, app.draw, [Key.up, Key.enter])

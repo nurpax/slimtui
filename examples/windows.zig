@@ -86,15 +86,7 @@ test "switching windows restores the checkbox and scrolls the preview independen
     var demo: Demo = .{};
     var saved: ?tui.Id = null;
     for ([_]?tui.Event{ null, .press(.down), .press(.char('2')), .press(.end), .press(.right), .press(.char('1')), .press(.space) }, 0..) |event, i| {
-        var input: []const tui.Event = if (event) |e| &.{e} else &.{};
-        for (0..5) |_| {
-            ctx.beginFrame(.{ .size = fb.size(), .events = input });
-            demo.draw(&ctx);
-            try ctx.endFrame(&fb);
-            try t.expectEqual(0, ctx.idConflicts().len);
-            if (!ctx.framePending()) break;
-            input = &.{};
-        } else return error.Unsettled;
+        try ctx.replay(&fb, &demo, drawTest, .{ .events = if (event) |e| &.{e} else &.{} });
         if (i == 1) saved = ctx.focusedId();
         if (i == 3 or i == 4) {
             try t.expect(ctx.isChildFocused("preview"));
@@ -105,4 +97,9 @@ test "switching windows restores the checkbox and scrolls the preview independen
         if (i == 5) try t.expectEqual(saved, ctx.focusedId());
     }
     try t.expect(!demo.numbers);
+}
+
+fn drawTest(demo: *Demo, ctx: *tui.Context) !void {
+    demo.draw(ctx);
+    try std.testing.expectEqual(0, ctx.idConflicts().len);
 }

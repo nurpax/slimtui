@@ -80,8 +80,10 @@ def test_cut_failure_preserves_selection_for_retry():
     ctx.replay(fb, draw, [Key.home, *([Key.right] * 6), Key.shift(Key.end)])
     with pytest.raises(OSError, match="clipboard is busy"), ctx.frame(fb, [Key.ctrl("x")], clipboard=fail):
         draw(ctx)
+    ctx.replay(fb, draw)
     with pytest.raises(RuntimeError, match="no clipboard"), ctx.frame(fb, [Key.ctrl("x")]):
         draw(ctx)
+    ctx.replay(fb, draw)
     with ctx.frame(fb, [Key.ctrl("x")], clipboard=copies.append):
         assert draw(ctx).value == "first "
     assert copies == ["last"]
@@ -117,13 +119,19 @@ def test_edit_bindings_are_per_context_and_applied_at_frame_start():
     with ctx.frame(fb, [Key.ctrl("u")]):
         assert ctx.shortcut(Key.ctrl("u"))
         ctx.input_text("Edit", "abcd")
+    with ctx.frame(fb):
+        ctx.input_text("Edit", "abcd")
     with ctx.frame(fb, [Key.ctrl("k")]):
         assert ctx.shortcut(Key.ctrl("k"))
+        ctx.input_text("Edit", "abcd")
+    with ctx.frame(fb):
         ctx.input_text("Edit", "abcd")
     with ctx.frame(fb, [Key.left, Key.ctrl("g")]):
         ctx.set_edit_binding("delete_to_start", None)
         assert not ctx.shortcut(Key.ctrl("g"))
         assert ctx.input_text("Edit", "abcd").value == "d"
+    with ctx.frame(fb):
+        ctx.input_text("Edit", "d")
     with ctx.frame(fb, [Key.ctrl("g")]):
         assert ctx.shortcut(Key.ctrl("g"))
     other = Context()
@@ -195,8 +203,12 @@ def test_disabling_ctrl_v_leaves_terminal_paste_working():
         assert not ctx.shortcut(Key.ctrl("v"))
         assert ctx.input_text("Edit", "draft").value == "draft"
     ctx.set_edit_binding("paste", None)
+    with ctx.frame(fb):
+        ctx.input_text("Edit", "draft")
     with ctx.frame(fb, [Key.ctrl("v")]):
         assert ctx.shortcut(Key.ctrl("v"))
+        ctx.input_text("Edit", "draft")
+    with ctx.frame(fb):
         ctx.input_text("Edit", "draft")
     with ctx.frame(fb, [Event.paste("new")]):
         assert ctx.input_text("Edit", "draft").value == "new"

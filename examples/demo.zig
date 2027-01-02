@@ -454,16 +454,12 @@ pub fn main(process: std.process.Init) !void {
 
 const t = std.testing;
 fn frame(demo: *Demo, ctx: *tui.Context, fb: *tui.Framebuffer, now: u64, events: []const tui.Event) !void {
-    var pending = events;
-    for (0..events.len + 4) |_| {
-        ctx.beginFrame(.{ .size = fb.size(), .now = now, .events = pending });
-        demo.draw(ctx);
-        try ctx.endFrame(fb);
-        try t.expectEqual(0, ctx.idConflicts().len);
-        if (!ctx.framePending()) return;
-        pending = &.{};
-    }
-    return error.DidNotSettle;
+    try ctx.replay(fb, demo, drawTest, .{ .events = events, .now = now });
+}
+
+fn drawTest(demo: *Demo, ctx: *tui.Context) !void {
+    demo.draw(ctx);
+    try t.expectEqual(0, ctx.idConflicts().len);
 }
 
 test "F2 changes the theme without resetting the focused control or input" {

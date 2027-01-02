@@ -68,10 +68,10 @@ class Todos:
         if tui.shortcut(Key.up):
             self.selected = max(0, self.selected - 1)
             reveal = True
-        if tui.shortcut(Key.down):
+        elif tui.shortcut(Key.down):
             self.selected = min(len(self.todos) - 1, self.selected + 1)
             reveal = True
-        if tui.shortcut(Key.space):
+        elif tui.shortcut(Key.space):
             todo = self.todos[self.selected]
             todo.done = not todo.done
 

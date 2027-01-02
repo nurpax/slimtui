@@ -462,6 +462,12 @@ pub fn main(process: std.process.Init) !void {
 const t = std.testing;
 
 fn frame(app: *Browser, ctx: *tui.Context, fb: *tui.Framebuffer, events: []const tui.Event) !Action {
+    const action = try drawFrame(app, ctx, fb, events);
+    if (ctx.framePending()) _ = try drawFrame(app, ctx, fb, &.{});
+    return action;
+}
+
+fn drawFrame(app: *Browser, ctx: *tui.Context, fb: *tui.Framebuffer, events: []const tui.Event) !Action {
     ctx.beginFrame(.{ .size = fb.size(), .events = events });
     const action = app.draw(ctx, fb.size());
     try ctx.endFrame(fb);

@@ -202,9 +202,11 @@ pub fn main(process: std.process.Init) !void {
 const t = std.testing;
 
 fn frame(app: *Viewer, ctx: *tui.Context, fb: *tui.Framebuffer, events: []const tui.Event) !void {
-    ctx.beginFrame(.{ .size = fb.size(), .events = events });
+    try ctx.replay(fb, app, drawTest, .{ .events = events });
+}
+
+fn drawTest(app: *Viewer, ctx: *tui.Context) !void {
     try app.draw(t.allocator, ctx, "test");
-    try ctx.endFrame(fb);
 }
 
 test "scroll before append, return to follow, disable and re-enable" {

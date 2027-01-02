@@ -64,11 +64,11 @@ class Picker:
             value = round(255 * x / last)
         if item.shortcut(Key.left):
             value = max(0, value - 1)
-        if item.shortcut(Key.right):
+        elif item.shortcut(Key.right):
             value = min(255, value + 1)
-        if item.shortcut(Key.home):
+        elif item.shortcut(Key.home):
             value = 0
-        if item.shortcut(Key.end):
+        elif item.shortcut(Key.end):
             value = 255
 
         draw = tui.draw_list()
@@ -108,7 +108,7 @@ class Picker:
             self.selected = x // cell_width
         if item.shortcut(Key.left):
             self.selected = max(0, self.selected - 1)
-        if item.shortcut(Key.right):
+        elif item.shortcut(Key.right):
             self.selected = min(count - 1, self.selected + 1)
 
         tui.reserve()

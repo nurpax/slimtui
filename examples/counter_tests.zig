@@ -9,23 +9,17 @@ test "replay changes step, increments twice, decrements and quits before next in
     var fb: tui.Framebuffer = try .init(gpa, 32, 5);
     defer fb.deinit();
     var app: Counter = .{};
-    const events = [_]tui.Event{
-        .press(.space), .press(.tab),   .press(.enter), .press(.enter),
-        .press(.tab),   .press(.enter), .press(.tab),   .press(.enter),
-        .press(.tab),
-    };
-    for (0..events.len + 1) |i| {
-        ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0) &events else &.{} });
-        app.draw(&ctx);
-        try ctx.endFrame(&fb);
-        if (i == 4) {
-            const row = try fb.rowText(gpa, 3);
-            defer gpa.free(row);
-            try std.testing.expect(std.mem.startsWith(u8, row, "Value: 20"));
-            try std.testing.expectEqual(ctx.getId(.{ .str = "Increment" }), ctx.focusedId().?);
-        }
-        if (!ctx.framePending()) break;
-    }
+    try ctx.replay(&fb, &app, Counter.draw, .{ .events = &.{
+        .press(.space), .press(.tab), .press(.enter), .press(.enter),
+    } });
+    const row = try fb.rowText(gpa, 3);
+    defer gpa.free(row);
+    try std.testing.expect(std.mem.startsWith(u8, row, "Value: 20"));
+    try std.testing.expectEqual(ctx.getId(.{ .str = "Increment" }), ctx.focusedId().?);
+
+    try ctx.replay(&fb, &app, Counter.draw, .{ .events = &.{
+        .press(.tab), .press(.enter), .press(.tab), .press(.enter), .press(.tab),
+    } });
     try std.testing.expectEqual(10, app.value);
     try std.testing.expect(app.step_by_ten and ctx.quitRequested());
     try std.testing.expect(ctx.hasPendingInput());
@@ -40,7 +34,8 @@ test "arrows move spatially without wrapping or activating controls" {
     var app: Counter = .{};
     const events = [_]tui.Event{ .press(.up), .press(.down), .press(.right), .press(.right), .press(.left), .press(.right), .press(.down), .press(.down), .press(.up) };
     const positions = [_][2]i32{ .{ 0, 1 }, .{ 0, 1 }, .{ 0, 2 }, .{ 14, 2 }, .{ 14, 2 }, .{ 0, 2 }, .{ 14, 2 }, .{ 0, 4 }, .{ 0, 4 }, .{ 0, 2 } };
-    for (positions, 0..) |pos, i| {
+    for (0..2 * events.len + 1) |i| {
+        const pos = positions[(i + 1) / 2];
         ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0) &events else &.{} });
         app.draw(&ctx);
         try ctx.endFrame(&fb);

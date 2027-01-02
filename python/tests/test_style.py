@@ -141,8 +141,7 @@ def test_selection_and_caret_have_independent_styles():
     with ctx.frame(fb):
         ctx.input_text("##edit", "abc", select_all=True)
     for key, colors in [(Key.home, (4, 5)), (Key.shift(Key.right), (2, 3)), (Key.left, (4, 5))]:
-        with ctx.frame(fb, [key]):
-            ctx.input_text("##edit", "abc")
+        ctx.replay(fb, lambda ui: ui.input_text("##edit", "abc"), [key])
         cell = fb.cell(0, 0)
         assert cell.text == "a"
         assert (cell.fg, cell.bg) == colors

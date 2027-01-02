@@ -16,7 +16,9 @@ def test_pointer_capture_and_keyboard_activation_are_distinct():
             ctx.set_cursor_screen_pos(2, 1)
             item = ctx.invisible_button("pick", width=5, height=2)
             assert ctx.cursor_screen_pos() == (0, 3)
-            return item
+        if events:
+            draw()
+        return item
 
     first = draw()
     assert first.focused

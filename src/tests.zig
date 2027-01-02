@@ -75,7 +75,8 @@ test "focus wraps, click requires matching release, input is ordered" {
     const left = ui.Point{ .x = 1, .y = 0 };
     const right = ui.Point{ .x = 10, .y = 0 };
     const events = [_]ui.Event{ .press(.space), .press(.tab), .press(.enter), .press(.enter), .press(.tab), .press(.shift(.tab)), .{ .mouse_down = left }, .{ .mouse_up = right }, .{ .mouse_down = right }, .{ .mouse_up = right } };
-    for (0..events.len + 1) |i| {
+    for (0..2 * events.len + 1) |frame| {
+        const i = (frame + 1) / 2;
         ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0) &events else &.{} });
         _ = ctx.checkbox("X", &checked);
         ctx.sameLine();
@@ -233,7 +234,7 @@ test "disabling clears focus and keeps the gap in traversal order" {
         var fb: ui.Framebuffer = try .init(a, 12, 3);
         defer fb.deinit();
         const events = [_]ui.Event{ .press(.tab), .press(.enter), direction };
-        for (0..4) |frame| {
+        for ([_]usize{ 0, 1, 1, 2, 2, 3 }) |frame| {
             ctx.beginFrame(.{ .size = fb.size(), .events = if (frame == 0) &events else &.{} });
             try t.expect(!ctx.button("Open"));
             ctx.beginDisabled(frame >= 2);
@@ -293,7 +294,8 @@ test "disabled input stays inactive on re-enable and removal during drag cancels
     defer fb.deinit();
     const p = ui.Point{ .x = 2, .y = 0 };
     const events = [_]ui.Event{ .{ .mouse_down = p }, .press(.enter), .{ .mouse_up = p }, .press(.enter) };
-    for (0..events.len + 1) |i| {
+    for (0..2 * events.len + 1) |frame| {
+        const i = (frame + 1) / 2;
         ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0) &events else &.{} });
         ctx.beginDisabled(i == 2);
         try t.expect(!ctx.button("Save"));
@@ -317,17 +319,17 @@ test "find owns edits and one Enter before either submission order" {
         _ = ctx.buttonEx("Find Next", .{ .shortcut = .enter });
         try ctx.endFrame(&fb);
         const focus = ctx.focusedId();
-        for (0..2) |i| {
+        for (0..3) |i| {
             ctx.beginFrame(.{ .size = fb.size() });
             if (button_first) try t.expect(!ctx.buttonEx("Find Next", .{ .shortcut = .enter }));
             const r = ctx.inputText("Find", if (i == 0) "" else "for");
-            try t.expect(ctx.hadInput());
+            try t.expectEqual(i != 1, ctx.hadInput());
             if (!button_first) try t.expect(!ctx.buttonEx("Find Next", .{ .shortcut = .enter }));
             try ctx.endFrame(&fb);
             try t.expectEqualStrings("for", r.value);
-            try t.expect(r.submitted and r.changed == (i == 0));
+            try t.expect(r.submitted == (i != 1) and r.changed == (i == 0));
             try t.expectEqual(focus, ctx.focusedId());
-            try t.expectEqual(i == 0, ctx.hasPendingInput());
+            try t.expectEqual(i < 2, ctx.hasPendingInput());
         }
     }
 }
@@ -366,11 +368,17 @@ test "paste never submits, Escape passes through and missing field drops Enter" 
     try t.expect(!r.submitted);
     try ctx.endFrame(&fb);
     ctx.beginFrame(.{ .size = fb.size() });
+    _ = ctx.inputText("Find", "build release");
+    try ctx.endFrame(&fb);
+    ctx.beginFrame(.{ .size = fb.size() });
     try t.expect(ctx.buttonEx("Cancel", .{ .shortcut = .escape }));
     try t.expect(!ctx.shortcut(.escape));
     try t.expect(!ctx.inputText("Find", "build release").submitted);
     try ctx.endFrame(&fb);
-    for ([_]bool{ false, true }) |expected| {
+    ctx.beginFrame(.{ .size = fb.size() });
+    _ = ctx.inputText("Find", "build release");
+    try ctx.endFrame(&fb);
+    for ([_]bool{ false, false, true }) |expected| {
         ctx.beginFrame(.{ .size = fb.size() });
         try t.expectEqual(expected, ctx.buttonEx("Next", .{ .shortcut = .enter }));
         try ctx.endFrame(&fb);
@@ -394,6 +402,9 @@ test "find keeps the caret in view across wide graphemes and narrow resizes" {
     try expectRow(&fb, 0, "ab猫c ");
     try t.expectEqual(117, fb.cell(0, 0).?.style.bg.index);
 
+    ctx.beginFrame(.{ .size = fb.size() });
+    _ = ctx.inputText("##id", "ab猫c");
+    try ctx.endFrame(&fb);
     try fb.resize(2, 1);
     ctx.beginFrame(.{ .size = fb.size(), .events = &.{.press(.end)} });
     _ = ctx.inputText("##id", "ab猫c");
@@ -429,6 +440,12 @@ const rows = [_]ui.ListRow{
 };
 
 fn listFrame(ctx: *ui.Context, fb: *ui.Framebuffer, items: []const ui.ListRow, selected: ?usize, events: []const ui.Event, ms: u64) !ui.ListResult {
+    const result = try drawListFrame(ctx, fb, items, selected, events, ms);
+    if (ctx.framePending()) _ = try drawListFrame(ctx, fb, items, result.selected, &.{}, ms);
+    return result;
+}
+
+fn drawListFrame(ctx: *ui.Context, fb: *ui.Framebuffer, items: []const ui.ListRow, selected: ?usize, events: []const ui.Event, ms: u64) !ui.ListResult {
     ctx.beginFrame(.{ .size = fb.size(), .events = events, .now = ms * std.time.ns_per_ms });
     const pane = ctx.split("pane", .{ .resize = .keep_first, .initial_cells = 10, .min_first = 5, .min_second = 5, .height = -1 });
     const result = ctx.list("list", pane.first, items, selected, .{ .header = "Files" });
@@ -576,17 +593,17 @@ test "Down shortcut wins in either order and default movement resumes immediatel
         defer fb.deinit();
         const query = ctx.getId(.{ .str = "Query" });
         const next = ctx.getId(.{ .str = "Next" });
-        for (0..4) |i| {
-            ctx.beginFrame(.{ .size = fb.size(), .events = switch (i) {
+        for ([_]usize{ 0, 1, 1, 2, 2, 3 }) |i| {
+            ctx.beginFrame(.{ .size = fb.size(), .events = if (ctx.framePending()) &.{} else switch (i) {
                 0 => &.{},
                 3 => &.{.press(.up)},
                 else => &.{.press(.down)},
             } });
-            if (i == 1 and first) try t.expect(ctx.shortcut(.down));
+            if (i == 1 and first) try t.expectEqual(ctx.hadInput(), ctx.shortcut(.down));
             _ = ctx.inputText("Query", "abcdef");
             try t.expect(!ctx.button("Next"));
             if (i == 1) {
-                if (!first) try t.expect(ctx.shortcut(.down));
+                if (!first) try t.expectEqual(ctx.hadInput(), ctx.shortcut(.down));
                 try t.expect(!ctx.shortcut(.down));
             }
             try ctx.endFrame(&fb);
@@ -614,6 +631,7 @@ test "arrow shortcuts respect list ownership and stay available at a spatial edg
     try t.expectEqual(1, list.selected.?);
     try t.expect(!ctx.shortcut(.down));
     try ctx.endFrame(&fb);
+    _ = try listFrame(&ctx, &fb, &rows, list.selected, &.{}, 0);
     ctx.beginFrame(.{ .size = fb.size(), .events = &.{.press(.right)} });
     try t.expect(ctx.shortcut(.right));
     try ctx.endFrame(&fb);
@@ -643,15 +661,15 @@ test "late arrow shortcut keeps long field viewport and focus requests override 
     defer ctx.deinit();
     var fb: ui.Framebuffer = try .init(a, 12, 3);
     defer fb.deinit();
-    for (0..5) |i| {
-        ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0 or i == 3) &.{} else &.{.press(.down)} });
+    for ([_]usize{ 0, 1, 1, 2, 3, 4 }) |i| {
+        ctx.beginFrame(.{ .size = fb.size(), .events = if (ctx.framePending() or i == 0 or i == 3) &.{} else &.{.press(.down)} });
         _ = ctx.inputTextEx("Q", "abcdef", .{ .width = 4 });
         ctx.beginDisabled(i == 2);
         _ = ctx.button("Next");
         ctx.endDisabled();
         if (i == 4) ctx.focusNextItem(.always);
         _ = ctx.button("Last");
-        if (i == 1) try t.expect(ctx.shortcut(.down));
+        if (i == 1) try t.expectEqual(ctx.hadInput(), ctx.shortcut(.down));
         try ctx.endFrame(&fb);
         if (i == 4) {
             try expectRow(&fb, 0, "Q abcd      ");
@@ -695,13 +713,13 @@ test "fixed input refuses whole insertions and handles Enter and edits at capaci
     ctx.beginFrame(.{ .size = fb.size(), .events = &events });
     _ = ctx.inputTextInto("Find", query.view(), .{});
     try ctx.endFrame(&fb);
-    for (0..3) |i| {
+    for (0..5) |i| {
         ctx.beginFrame(.{ .size = fb.size() });
         const edit = ctx.inputTextInto("Find", query.view(), .{});
         try ctx.endFrame(&fb);
-        try t.expectEqual(i != 1, edit.changed);
-        try t.expectEqual(i != 2, edit.submitted);
-        try t.expectEqualStrings(if (i == 2) "a é" else "a 猫", query.slice());
+        try t.expectEqual(i == 0 or i == 4, edit.changed);
+        try t.expectEqual(i == 0 or i == 2, edit.submitted);
+        try t.expectEqualStrings(if (i == 4) "a é" else "a 猫", query.slice());
     }
 }
 
@@ -845,15 +863,15 @@ test "a wheel step that reaches the inner edge stays there, the next chains" {
     var inner: ui.Viewport = .{};
     var outer: ui.Viewport = .{};
     const area: ui.Rect = .{ .x = 0, .y = 0, .width = 16, .height = 5 };
-    for ([_]i32{ 0, 3, 3, -1 }, 0..) |delta, i| {
+    for ([_]i32{ 0, 3, 0, 3, 0, -1 }, 0..) |delta, i| {
         const wheel: ui.Event = .{ .wheel = .{ .pos = .{ .x = 1, .y = 1 }, .lines = delta } };
-        ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0) &.{} else &.{wheel} });
+        ctx.beginFrame(.{ .size = fb.size(), .events = if (delta == 0) &.{} else &.{wheel} });
         _ = ctx.viewport(area, &inner, 7, .{});
         _ = ctx.viewport(area, &outer, 18, .{});
-        try t.expectEqual(i != 0, ctx.hadInput());
+        try t.expectEqual(delta != 0, ctx.hadInput());
         try ctx.endFrame(&fb);
-        try t.expectEqual(([_]usize{ 0, 2, 2, 1 })[i], inner.top);
-        try t.expectEqual(([_]usize{ 0, 0, 3, 3 })[i], outer.top);
+        try t.expectEqual(([_]usize{ 0, 2, 2, 2, 2, 1 })[i], inner.top);
+        try t.expectEqual(([_]usize{ 0, 0, 0, 3, 3, 3 })[i], outer.top);
     }
 }
 
@@ -948,7 +966,7 @@ test "popup input and focus restoration are independent of parent submission ord
     defer ctx.deinit();
     var fb: ui.Framebuffer = try .init(a, 22, 6);
     defer fb.deinit();
-    const events = [_]?ui.Event{ null, .{ .text = "?" }, .press(.tab), .{ .paste = "q" }, .{ .text = "q" } };
+    const events = [_]?ui.Event{ null, .{ .text = "?" }, null, .press(.tab), null, .{ .paste = "q" }, null, .{ .text = "q" } };
     for (events, 0..) |event, i| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
         try t.expect(!ctx.buttonEx("parent", .{ .shortcut = .char('q') }));
@@ -958,11 +976,11 @@ test "popup input and focus restoration are independent of parent submission ord
             try t.expect(!ctx.shortcut(.char('?')));
             _ = ctx.button("one");
             _ = ctx.button("two");
-            try t.expectEqual(ctx.getId(.{ .str = if (i == 1) "one" else "two" }), ctx.focusedId().?);
+            try t.expectEqual(ctx.getId(.{ .str = if (i <= 2) "one" else "two" }), ctx.focusedId().?);
         }
         try t.expect(!ctx.shortcut(.char('q')));
         try ctx.endFrame(&fb);
-        const open = i > 0 and i < 4;
+        const open = i > 0 and i < 7;
         try t.expectEqual(open, ctx.isPopupOpen("menu"));
         try t.expectEqual(!open, fb.cell(0, 0).?.style.bold);
         if (!open) {
@@ -1032,16 +1050,16 @@ test "ordinary popup dismissal is configurable and only sees unclaimed keys" {
     defer ctx.deinit();
     var fb: ui.Framebuffer = try .init(a, 16, 5);
     defer fb.deinit();
-    const events = [_]?ui.Event{ null, .press(.escape), .press(.escape), .press(.ctrl('g')), .press(.ctrl('g')) };
+    const events = [_]?ui.Event{ null, .press(.escape), null, .press(.escape), null, .press(.ctrl('g')), null, .press(.ctrl('g')) };
     for (events, 0..) |event, i| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
         if (i == 0) ctx.openPopup("menu");
         try t.expect(ctx.beginPopup("menu", .{ .dismiss_key = if (i == 1) null else .ctrl('g') }));
-        if (i == 3) try t.expect(ctx.shortcut(.ctrl('g')));
+        if (i == 5) try t.expect(ctx.shortcut(.ctrl('g')));
         ctx.endPopup();
         try t.expect(!ctx.shortcut(.ctrl('g')));
         try ctx.endFrame(&fb);
-        try t.expectEqual(i != 4, ctx.isPopupOpen("menu"));
+        try t.expectEqual(i != 7, ctx.isPopupOpen("menu"));
     }
 }
 
@@ -1128,7 +1146,7 @@ test "disabled modal focus resumes at a window-local tab position" {
         var fb: ui.Framebuffer = try .init(a, 24, 7);
         defer fb.deinit();
         const events = [_]ui.Event{ .press(.tab), .press(.enter), direction };
-        for (0..4) |frame| {
+        for ([_]usize{ 0, 1, 1, 2, 2, 3 }) |frame| {
             ctx.beginFrame(.{ .size = fb.size(), .events = if (frame == 0) &events else &.{} });
             _ = ctx.button("outside");
             if (frame == 0) ctx.openPopup("dialog");
@@ -1194,7 +1212,54 @@ test "signed slices clamp both directions without changing the source" {
     try t.expectEqual(empty, empty.takeRows(-2).takeColumns(-2));
 }
 
-test "input batch schedules one follow-up, timers use the injected clock" {
+test "replay keeps time fixed across input and redraws and resumes on an idle context" {
+    const App = struct {
+        presses: usize = 0,
+
+        fn draw(self: *@This(), ctx: *ui.Context) void {
+            ctx.textFmt("{d}", .{self.presses});
+            if (ctx.button("Step")) self.presses += 1;
+            ctx.wakeAfter(10);
+        }
+    };
+    var app: App = .{};
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 8, 2);
+    defer fb.deinit();
+
+    try ctx.replay(&fb, &app, App.draw, .{ .now = 40, .events = &.{ .press(.enter), .press(.enter) } });
+    try expectRow(&fb, 0, "2       ");
+    try t.expectEqual(50, ctx.nextWake().?);
+    try t.expect(!ctx.framePending());
+
+    app.presses = 3;
+    try ctx.replay(&fb, &app, App.draw, .{ .now = 50 });
+    try expectRow(&fb, 0, "3       ");
+    try t.expectEqual(60, ctx.nextWake().?);
+}
+
+test "replay aborts a failed draw and propagates frame errors" {
+    const App = struct {
+        fn draw(label: []const u8, ctx: *ui.Context) !void {
+            ctx.text(label);
+            if (ctx.shortcut(.escape)) return error.Interrupted;
+            if (label.len == 0) ctx.beginDisabled(true);
+        }
+    };
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 6, 1);
+    defer fb.deinit();
+    try ctx.replay(&fb, "before", App.draw, .{});
+    try t.expectError(error.Interrupted, ctx.replay(&fb, "failed", App.draw, .{ .events = &.{.press(.escape)} }));
+    try expectRow(&fb, 0, "before");
+    try t.expectError(error.UnbalancedScope, ctx.replay(&fb, "", App.draw, .{}));
+    try ctx.replay(&fb, "after", App.draw, .{});
+    try expectRow(&fb, 0, "after ");
+}
+
+test "each input transition schedules a follow-up, timers use the injected clock" {
     var ctx: ui.Context = .init(a);
     defer ctx.deinit();
     var fb: ui.Framebuffer = try .init(a, 16, 2);
@@ -1203,9 +1268,9 @@ test "input batch schedules one follow-up, timers use the injected clock" {
     var presses: usize = 0;
     var frames: usize = 0;
     while (ctx.framePending()) {
-        try t.expect(frames < 5);
+        try t.expect(frames < 7);
         ctx.beginFrame(.{ .size = fb.size(), .events = events, .now = 100 });
-        try t.expectEqual(frames >= 1 and frames <= 3, ctx.hadInput());
+        try t.expectEqual(frames % 2 == 1, ctx.hadInput());
         ctx.textFmt("Count: {d}", .{presses});
         if (ctx.button("Step")) presses += 1;
         ctx.wakeAt(500);
@@ -1215,7 +1280,7 @@ test "input batch schedules one follow-up, timers use the injected clock" {
         events = &.{};
         frames += 1;
     }
-    try t.expectEqual(5, frames);
+    try t.expectEqual(7, frames);
     try t.expectEqual(2, presses);
     try expectRow(&fb, 0, "Count: 2        ");
     try t.expectEqual(125, ctx.nextWake().?);
@@ -1282,10 +1347,11 @@ test "dragging the junction belongs to the enclosing y divider and respects mini
     var fb: ui.Framebuffer = try .init(a, 9, 9);
     defer fb.deinit();
     const events = [_][]const ui.Event{
-        &.{},                                        &.{.{ .mouse_down = .{ .x = 4, .y = 4 } }},
-        &.{.{ .mouse_drag = .{ .x = 1, .y = 20 } }}, &.{.{ .mouse_up = .{ .x = 1, .y = 1 } }},
+        &.{}, &.{.{ .mouse_down = .{ .x = 4, .y = 4 } }},
+        &.{}, &.{.{ .mouse_drag = .{ .x = 1, .y = 20 } }},
+        &.{}, &.{.{ .mouse_up = .{ .x = 1, .y = 1 } }},
     };
-    for (events, [_]i32{ 4, 4, 6, 2 }) |input, y| {
+    for (events, [_]i32{ 4, 4, 4, 6, 6, 2 }) |input, y| {
         ctx.beginFrame(.{ .size = fb.size(), .events = input });
         const rows_pair = ctx.split("rows", .{ .axis = .y, .min_first = 2, .min_second = 2 });
         const cols = ctx.split("top", .{ .area = rows_pair.first });
@@ -1412,7 +1478,7 @@ test "hosted input retains incomplete UTF-8, paste and Escape across reads" {
     defer ctx.deinit();
     var value: ui.FixedTextBuffer(64) = .{};
     const ms = std.time.ns_per_ms;
-    for ([_][]const u8{ "", "\xe7", "\x8c\xab", "\x1b[20", "0~ab\x1b[20", "1~", "\x1b", "[D", "X" }, 0..) |bytes, i| {
+    for ([_][]const u8{ "", "\xe7", "\x8c\xab", "\x1b[20", "0~ab\x1b[20", "1~", "\x1b", "[D", "", "X" }, 0..) |bytes, i| {
         try session.begin(&ctx, 40, 4, i * ms, bytes);
         _ = ctx.inputTextInto("field", value.view(), .{});
         try ctx.endFrame(&session.target);
@@ -1527,6 +1593,9 @@ test "End stays after the last grapheme on the chosen soft-wrapped row" {
     _ = ctx.inputTextMultiline("prompt", value, ctx.contentRect());
     try ctx.endFrame(&fb);
     try t.expectEqual(117, fb.cell(5, 0).?.style.bg.index);
+    ctx.beginFrame(.{ .size = fb.size() });
+    _ = ctx.inputTextMultiline("prompt", value, ctx.contentRect());
+    try ctx.endFrame(&fb);
     ctx.beginFrame(.{ .size = fb.size(), .events = &.{.{ .text = "!" }} });
     const result = ctx.inputTextMultiline("prompt", value, ctx.contentRect());
     try t.expectEqualStrings("abc猫!z", result.value);
@@ -1539,7 +1608,7 @@ test "vertical movement remembers the preferred column across short rows" {
     var fb: ui.Framebuffer = try .init(a, 9, 3);
     defer fb.deinit();
     const value = "abcde\nx\nabcde";
-    for ([_][]const ui.Event{ &.{}, &.{.press(.up)}, &.{.press(.up)} }) |events| {
+    for ([_][]const ui.Event{ &.{}, &.{.press(.up)}, &.{}, &.{.press(.up)}, &.{} }) |events| {
         ctx.beginFrame(.{ .size = fb.size(), .events = events });
         _ = ctx.inputTextMultiline("prompt", value, ctx.contentRect());
         try ctx.endFrame(&fb);
@@ -1585,6 +1654,9 @@ test "hosted modifier combinations route once and leave typing to the focused fi
         const result = ctx.inputText("Query", "");
         try t.expect(!result.changed and !result.submitted);
         try ctx.endFrame(&session.target);
+        try session.begin(&ctx, 40, 4, 1, "");
+        _ = ctx.inputText("Query", "");
+        try ctx.endFrame(&session.target);
     }
     try session.begin(&ctx, 40, 4, 2, "Q?");
     try t.expect(!ctx.shortcut(.modified(.char('q'), .{ .shift = true })));
@@ -1605,13 +1677,16 @@ test "hosted wheel bursts share one input frame and preserve boundaries" {
     const up = "\x1b[<64;5;3M";
     const packet = down ++ down ++ down ++ up ++ up ++ "\x1b[<64;6;3M" ++
         "\x1b[A" ++ up ++ "\x1b[<0;5;3M" ++ up ++ "\x1b[<35;7;3M" ++ up;
-    for ([_]i32{ 3, -2, -1, 0, -1, 0, -1, -1, 0 }, 0..) |lines, i| {
+    for ([_]i32{ 3, -2, -1, 0, -1, 0, -1, -1 }, 0..) |lines, i| {
         try session.begin(&ctx, 40, 8, i + 1, if (i == 0) packet else "");
         if (i == 3) try t.expect(ctx.shortcut(.up));
         try t.expectEqual(lines, ctx.wheel(ctx.contentRect()));
         try ctx.endFrame(&session.target);
-        try t.expectEqual(i < 8, ctx.framePending());
+        try session.begin(&ctx, 40, 8, i + 1, "");
+        try t.expect(!ctx.hadInput());
+        try ctx.endFrame(&session.target);
     }
+    try t.expect(!ctx.framePending());
 }
 
 test "children share tab order, scope IDs, clip drawing and restore the cursor" {
@@ -1619,8 +1694,8 @@ test "children share tab order, scope IDs, clip drawing and restore the cursor" 
     defer ctx.deinit();
     var fb: ui.Framebuffer = try .init(a, 25, 6);
     defer fb.deinit();
-    for (0..3) |i| {
-        ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0) &.{} else &.{.press(.tab)} });
+    for ([_]usize{ 0, 1, 1, 2 }) |i| {
+        ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0 or ctx.framePending()) &.{} else &.{.press(.tab)} });
         const panes = ctx.split("main", .{ .height = -1 });
         if (ctx.beginChild("left", .{ .area = panes.first, .border = true })) {
             defer ctx.endChild();
@@ -1648,20 +1723,16 @@ test "children share tab order, scope IDs, clip drawing and restore the cursor" 
 }
 
 fn settingsFrame(ctx: *ui.Context, fb: *ui.Framebuffer, events: []const ui.Event) !void {
-    var input = events;
-    for (0..5) |_| {
-        ctx.beginFrame(.{ .size = fb.size(), .events = input });
-        if (ctx.beginChild("settings", .{})) {
-            defer ctx.endChild();
-            for ([_][]const u8{ "A", "B", "C", "D", "E", "F", "G", "H" }) |label| _ = ctx.button(label);
-        }
-        // Discovering the scrollbar requests a redraw even without input.
-        if (events.len == 0) try t.expect(!ctx.hadInput());
-        try ctx.endFrame(fb);
-        if (!ctx.framePending()) return;
-        input = &.{};
+    try ctx.replay(fb, events.len == 0, drawSettings, .{ .events = events });
+}
+
+fn drawSettings(idle: bool, ctx: *ui.Context) !void {
+    if (ctx.beginChild("settings", .{})) {
+        defer ctx.endChild();
+        for ([_][]const u8{ "A", "B", "C", "D", "E", "F", "G", "H" }) |label| _ = ctx.button(label);
     }
-    return error.Unsettled;
+    // Discovering the scrollbar requests a redraw even without input.
+    if (idle) try t.expect(!ctx.hadInput());
 }
 
 test "child scroll follows keyboard focus, wheel and proportional thumb drag" {
@@ -1748,7 +1819,7 @@ test "global shortcuts cross popup layers but respect editing, disabled scopes a
     defer ctx.deinit();
     var fb: ui.Framebuffer = try .init(a, 30, 8);
     defer fb.deinit();
-    const events = [_]?ui.Event{ null, .{ .text = "q" }, .press(.ctrl('q')), .press(.ctrl('q')) };
+    const events = [_]?ui.Event{ null, .{ .text = "q" }, null, .press(.ctrl('q')), null, .press(.ctrl('q')) };
     for (events, 0..) |event, i| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
         if (i == 0) ctx.openPopup("outer");
@@ -1757,12 +1828,12 @@ test "global shortcuts cross popup layers but respect editing, disabled scopes a
         ctx.beginDisabled(true);
         try t.expect(!ctx.globalShortcut(.ctrl('q')));
         ctx.endDisabled();
-        if (i == 2) try t.expect(ctx.globalShortcut(.ctrl('q')));
+        if (i == 3) try t.expect(ctx.globalShortcut(.ctrl('q')));
 
         try t.expect(ctx.beginPopupModal("outer", .{}));
         if (i == 0) ctx.openPopup("inner");
         try t.expect(ctx.beginPopupModal("inner", .{}));
-        try t.expectEqual(i == 3, ctx.shortcut(.ctrl('q')));
+        try t.expectEqual(i == 5, ctx.shortcut(.ctrl('q')));
         const result = ctx.inputText("filter", "");
         if (i == 1) try t.expectEqualStrings("q", result.value);
         ctx.endPopup();
@@ -1793,6 +1864,29 @@ test "reserve advances layout without consuming focus or leaving a context menu 
     try expectRow(&fb, 1, "                    ");
 }
 
+test "a focused child registers short-circuited shortcuts before the next key" {
+    var ctx: ui.Context = .init(a);
+    defer ctx.deinit();
+    var fb: ui.Framebuffer = try .init(a, 20, 4);
+    defer fb.deinit();
+    const App = struct {
+        moves: usize = 0,
+        root: usize = 0,
+
+        fn draw(self: *@This(), ui_ctx: *ui.Context) void {
+            if (ui_ctx.shortcut(.end)) self.root += 1;
+            if (self.moves < 2 and ui_ctx.beginChild("list", .{ .focusable = true })) {
+                defer ui_ctx.endChild();
+                if (ui_ctx.shortcut(.down) or ui_ctx.shortcut(.end)) self.moves += 1;
+            }
+        }
+    };
+    var app: App = .{};
+    try ctx.replay(&fb, &app, App.draw, .{ .events = &.{ .press(.down), .press(.end), .press(.end) } });
+    try t.expectEqual(2, app.moves);
+    try t.expectEqual(1, app.root);
+}
+
 test "shortcut priority follows focused item, child ancestry and root in either order" {
     for ([_]bool{ true, false }) |outer_first| {
         var ctx: ui.Context = .init(a);
@@ -1800,7 +1894,8 @@ test "shortcut priority follows focused item, child ancestry and root in either 
         var fb: ui.Framebuffer = try .init(a, 40, 8);
         defer fb.deinit();
         const keys = [_]ui.Key{ .left, .home, .end, .ctrl('s'), .enter, .tab, .left, .home };
-        for (0..keys.len + 1) |i| {
+        for (0..2 * keys.len) |frame| {
+            const i = if (frame % 2 == 0) 0 else (frame + 1) / 2;
             ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0) &.{} else &.{.press(keys[i - 1])} });
             if (outer_first) {
                 try t.expectEqual(i == 7, ctx.shortcut(.left));
@@ -1858,20 +1953,21 @@ test "unhandled item routes expire without firing a fallback or moving focus" {
         const stale = ctx.invisibleButton("first", .{});
         ctx.abortFrame();
 
-        ctx.beginFrame(.{ .size = fb.size(), .events = &.{.press(.down)} });
-        try t.expect(!ctx.shortcut(.down));
-        if (change != .omit) {
-            ctx.beginDisabled(change == .disable);
-            const item = ctx.invisibleButton("first", .{});
-            if (change == .disable) try t.expect(!item.shortcut(.down));
-            ctx.endDisabled();
+        for ([_][]const ui.Event{ &.{.press(.down)}, &.{} }) |events| {
+            ctx.beginFrame(.{ .size = fb.size(), .events = events });
+            try t.expect(!ctx.shortcut(.down));
+            if (change != .omit) {
+                ctx.beginDisabled(change == .disable);
+                const item = ctx.invisibleButton("first", .{});
+                if (change == .disable) try t.expect(!item.shortcut(.down));
+                ctx.endDisabled();
+            }
+            _ = ctx.button("second");
+            try t.expect(!stale.shortcut(.down));
+            try t.expect(!ctx.shortcut(.down));
+            try ctx.endFrame(&fb);
+            if (change == .skip_binding) try t.expectEqual(focus, ctx.focusedId().?);
         }
-        _ = ctx.button("second");
-        try t.expect(!stale.shortcut(.down));
-        try t.expect(!ctx.shortcut(.down));
-        try ctx.endFrame(&fb);
-        if (change == .skip_binding) try t.expectEqual(focus, ctx.focusedId().?);
-
         ctx.beginFrame(.{ .size = fb.size(), .events = &.{.press(.down)} });
         try t.expect(ctx.shortcut(.down));
         try ctx.endFrame(&fb);
@@ -1887,25 +1983,38 @@ test "primary press belongs to the clipped child surface or its control once" {
     const control: ui.Point = .{ .x = 6, .y = 1 };
     const hidden: ui.Point = .{ .x = 14, .y = 3 };
     const events = [_]?ui.Event{
-        null,                       .{ .mouse_down = surface }, null,                      .{ .mouse_drag = control }, .{ .mouse_up = control },
-        .{ .mouse_down = control }, .{ .mouse_up = control },   .{ .mouse_down = hidden }, .{ .mouse_up = hidden },    .{ .right_down = surface },
-        .{ .right_up = surface },   .press(.enter),
+        null, .{ .mouse_down = surface },
+        null, .{ .mouse_drag = control },
+        null, .{ .mouse_up = control },
+        null, .{ .mouse_down = control },
+        null, .{ .mouse_up = control },
+        null, .{ .mouse_down = hidden },
+        null, .{ .mouse_up = hidden },
+        null, .{ .right_down = surface },
+        null, .{ .right_up = surface },
+        null, .press(.enter),
     };
-    for (events, 0..) |event, i| {
+    var control_held = false;
+    for (events) |event| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
+        const down = if (event != null and event.? == .mouse_down) event.?.mouse_down else null;
+        const right_up = event != null and event.? == .right_up;
+        const released = event != null and event.? == .mouse_up;
         ctx.pushClipRect(ctx.contentRect().takeColumns(12));
         try t.expect(ctx.beginChild("pane", .{ .focusable = true, .area = .{ .x = 5, .y = 1, .width = 11, .height = 4 } }));
         const pane = ctx.lastItem();
         const press = ctx.itemMousePress();
-        try t.expectEqual(if (i == 1) surface else null, press);
+        try t.expectEqual(if (std.meta.eql(down, surface)) surface else null, press);
         try t.expectEqual(press, ctx.itemMousePress());
         const item = ctx.invisibleButton("control", .{});
-        try t.expectEqual(if (i == 5) control else null, ctx.itemMousePress());
+        try t.expectEqual(if (std.meta.eql(down, control)) control else null, ctx.itemMousePress());
         try t.expectEqual(press, pane.mousePress());
-        try t.expectEqual(if (i == 10) surface else null, pane.rightClick());
+        try t.expectEqual(if (right_up) surface else null, pane.rightClick());
         try t.expectEqual(ctx.itemMousePress(), item.mousePress());
-        try t.expectEqual(i == 5, item.pressed);
-        try t.expectEqual(i == 6, item.clicked);
+        try t.expectEqual(std.meta.eql(down, control), item.pressed);
+        try t.expectEqual(control_held and released, item.clicked);
+        if (item.pressed) control_held = true;
+        if (released) control_held = false;
         ctx.endChild();
         ctx.popClipRect();
         try ctx.endFrame(&fb);
@@ -1920,27 +2029,36 @@ test "invisible button owns a drag through outside release and preserves relativ
     const inside: ui.Point = .{ .x = 7, .y = 3 };
     const outside: ui.Point = .{ .x = 1, .y = 6 };
     const events = [_]?ui.Event{
-        null,                      .{ .mouse_down = inside }, null,           .{ .mouse_drag = outside }, .{ .mouse_up = outside },
-        .{ .mouse_down = inside }, .{ .mouse_up = inside },   .press(.enter), .press(.space),             .press(.tab),
+        null, .{ .mouse_down = inside },
+        null, .{ .mouse_drag = outside },
+        null, .{ .mouse_up = outside },
+        null, .{ .mouse_down = inside },
+        null, .{ .mouse_up = inside },
+        null, .press(.enter),
+        null, .press(.space),
+        null, .press(.tab),
     };
-    for (events, 0..) |event, i| {
+    var held = false;
+    for (events) |event| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
         ctx.setCursorScreenPos(5, 2);
         const item = ctx.invisibleButton("drag", .{ .width = 10, .height = 2 });
         try t.expectEqual(4, ctx.cursorScreenPos().y);
         try t.expect(!ctx.button("other"));
-        try t.expectEqual(i != 9, item.focused);
-        try t.expectEqual(i == 1 or i == 5, item.pressed);
-        try t.expectEqual(i == 3, item.dragged);
-        try t.expectEqual((i >= 1 and i <= 3) or i == 5, item.held);
-        try t.expectEqual(i == 4 or i == 6, item.released);
-        try t.expectEqual(i == 6, item.clicked);
-        try t.expectEqual(i == 7 or i == 8, item.activated);
-        if (i == 3 or i == 4) {
+        try t.expectEqual(event == null or !event.?.is(.tab), item.focused);
+        try t.expectEqual(event != null and event.? == .mouse_down, item.pressed);
+        try t.expectEqual(event != null and event.? == .mouse_drag, item.dragged);
+        try t.expectEqual(event != null and event.? == .mouse_up, item.released);
+        if (item.pressed) held = true;
+        if (item.released) held = false;
+        try t.expectEqual(held, item.held);
+        try t.expectEqual(item.released and std.meta.eql(event.?.mouse_up, inside), item.clicked);
+        try t.expectEqual(event != null and (event.?.is(.enter) or event.?.is(.space)), item.activated);
+        if (item.dragged or (item.released and !item.clicked)) {
             try t.expect(!item.hovered);
             try t.expectEqual(-4, item.mouse_x);
             try t.expectEqual(4, item.mouse_y);
-        } else if (i == 1 or i == 2) {
+        } else if (item.pressed) {
             try t.expect(item.hovered);
             try t.expectEqual(2, item.mouse_x);
             try t.expectEqual(1, item.mouse_y);
@@ -1956,14 +2074,14 @@ test "invisible button hit testing uses the child clip without moving the item o
     defer fb.deinit();
     const hidden: ui.Point = .{ .x = 3, .y = 2 };
     const visible: ui.Point = .{ .x = 6, .y = 2 };
-    const events = [_]?ui.Event{ null, .{ .mouse_down = hidden }, .{ .mouse_up = hidden }, .{ .mouse_down = visible }, .{ .mouse_up = visible } };
+    const events = [_]?ui.Event{ null, .{ .mouse_down = hidden }, null, .{ .mouse_up = hidden }, null, .{ .mouse_down = visible }, null, .{ .mouse_up = visible } };
     for (events, 0..) |event, i| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
         try t.expect(ctx.beginChild("pane", .{ .area = .{ .x = 5, .y = 1, .width = 9, .height = 4 } }));
         ctx.setCursorScreenPos(2, 2);
         const item = ctx.invisibleButton("part", .{ .width = 10 });
-        try t.expectEqual(i == 3, item.held);
-        try t.expectEqual(i == 4, item.clicked);
+        try t.expectEqual(i == 5 or i == 6, item.held);
+        try t.expectEqual(i == 7, item.clicked);
         if (item.clicked) try t.expectEqual(4, item.mouse_x);
         ctx.endChild();
         try ctx.endFrame(&fb);
@@ -2049,7 +2167,7 @@ test "diagnostics use only completed frames and clicks follow clipped input targ
     try t.expect(ctx.stats() == null);
     try t.expectError(error.NoCompletedFrame, ctx.clickWidget(id));
 
-    for (0..3) |i| {
+    for (0..4) |i| {
         const click = if (i == 1) try ctx.clickWidget(id) else undefined;
         if (i == 1) {
             try t.expectEqual(9, click[0].mouse_down.x);
@@ -2058,13 +2176,13 @@ test "diagnostics use only completed frames and clicks follow clipped input targ
         ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 1) &click else &.{} });
         try t.expect(ctx.stats() == null);
         ctx.setCursorScreenPos(8, 0);
-        try t.expectEqual(i == 2, ctx.button("Save"));
+        try t.expectEqual(i == 3, ctx.button("Save"));
         try ctx.endFrame(&fb);
         const stats = ctx.stats().?;
         try t.expectEqual(i + 1, stats.frame_number);
         try t.expectEqual(1, stats.interactive_items);
         try t.expectEqual(1, stats.draw_commands);
-        try t.expectEqual(@intFromBool(i == 1), stats.queued_events);
+        try t.expectEqual(@intFromBool(i == 1 or i == 2), stats.queued_events);
         try t.expect(stats.frame_arena_capacity > 0);
     }
     ctx.beginFrame(.{ .size = fb.size() });
@@ -2111,7 +2229,7 @@ test "draw clipping cannot hide a child from input or steal wheel routing" {
     var fb: ui.Framebuffer = try .init(a, 12, 4);
     defer fb.deinit();
     const point: ui.Point = .{ .x = 6, .y = 1 };
-    const events = [_]?ui.Event{ null, .{ .mouse_down = point }, .{ .mouse_up = point }, .{ .wheel = .{ .pos = point, .lines = 3 } } };
+    const events = [_]?ui.Event{ null, .{ .mouse_down = point }, null, .{ .mouse_up = point }, null, .{ .wheel = .{ .pos = point, .lines = 3 } } };
     for (events, 0..) |event, i| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (event) |e| &.{e} else &.{} });
         const area = ctx.contentRect();
@@ -2120,11 +2238,11 @@ test "draw clipping cannot hide a child from input or steal wheel routing" {
         try t.expect(ctx.beginChild("pane", .{ .area = area.insetColumns(4, 1) }));
         ctx.setCursorScreenPos(point.x, point.y);
         const item = ctx.invisibleButton("here", .{});
-        try t.expectEqual(i == 2, item.clicked);
+        try t.expectEqual(i == 3, item.clicked);
         ctx.pushClipRect(area.takeColumns(2));
         try t.expectEqual(0, ctx.wheel(area));
         ctx.popClipRect();
-        try t.expectEqual(if (i == 3) @as(i32, 3) else 0, ctx.wheel(area));
+        try t.expectEqual(if (i == 5) @as(i32, 3) else 0, ctx.wheel(area));
         draw.text(6, 1, "hidden", .{});
         ctx.endChild();
         draw.popClipRect();
@@ -2732,6 +2850,9 @@ test "hosted SGR right clicks target a visible row without selecting or submitti
             try t.expectEqual(ui.Point{ .x = 3, .y = 2 }, request.pos);
         } else try t.expect(result.context_request == null);
         try ctx.endFrame(&session.target);
+        try session.begin(&ctx, 30, 4, i, "");
+        _ = ctx.list("rows", ctx.contentRect(), &rows, 0, .{ .header = "Files" });
+        try ctx.endFrame(&session.target);
     }
 }
 
@@ -2744,9 +2865,14 @@ test "context menu fits at screen edge and consumes outside clicks" {
     const outside: ui.Point = .{ .x = 1, .y = 0 };
     const entry: ui.Point = .{ .x = 12, .y = 5 };
     const events = [_]?ui.Event{
-        null,                       .{ .right_down = edge },  .{ .right_up = edge },
-        .{ .right_down = outside }, .{ .right_up = outside }, .{ .right_down = edge },
-        .{ .right_up = edge },      .{ .mouse_down = entry }, .{ .mouse_up = entry },
+        null, .{ .right_down = edge },
+        null, .{ .right_up = edge },
+        null, .{ .right_down = outside },
+        null, .{ .right_up = outside },
+        null, .{ .right_down = edge },
+        null, .{ .right_up = edge },
+        null, .{ .mouse_down = entry },
+        null, .{ .mouse_up = entry },
     };
     var copies: usize = 0;
     for (events, 0..) |event, i| {
@@ -2755,7 +2881,7 @@ test "context menu fits at screen edge and consumes outside clicks" {
         ctx.setCursorScreenPos(16, 6);
         try t.expect(!ctx.button("Go"));
         const open = ctx.beginPopupContextItem(.{ .width = 11, .height = 3 });
-        try t.expectEqual(i == 2 or i == 3 or i >= 6, open);
+        try t.expectEqual((i >= 3 and i <= 6) or i >= 11, open);
         try t.expectEqual(event != null, ctx.hadInput());
         if (open) {
             defer ctx.endPopup();
@@ -2868,7 +2994,7 @@ test "selectable groups measure emitted rows and embedded controls share pane fo
     var done = false;
     var surface: ?ui.Id = null;
     const events = [_]ui.Event{ .{ .mouse_down = .{ .x = 1, .y = 0 } }, .{ .mouse_up = .{ .x = 1, .y = 0 } }, .press(.tab) };
-    for (0..4) |i| {
+    for ([_]usize{ 0, 1, 1, 2, 2, 3 }) |i| {
         ctx.beginFrame(.{ .size = fb.size(), .events = if (i == 0) &events else &.{} });
         if (ctx.beginChild("list", .{ .focusable = true, .height = 4 })) {
             defer ctx.endChild();
@@ -3045,6 +3171,9 @@ test "terminal Shift+Space advances the multiline caret before the next characte
     _ = ctx.inputTextMultiline("prompt", "a", ctx.contentRect());
     try ctx.endFrame(&session.target);
     try session.begin(&ctx, 30, 5, 2, "");
+    _ = ctx.inputTextMultiline("prompt", "a", ctx.contentRect());
+    try ctx.endFrame(&session.target);
+    try session.begin(&ctx, 30, 5, 2, "");
     const result = ctx.inputTextMultiline("prompt", "a", ctx.contentRect());
     try t.expectEqualStrings("a b", result.value);
     try ctx.endFrame(&session.target);
@@ -3074,10 +3203,15 @@ test "single-line selection survives redraw, rejects oversized paste and edits w
         .{ .select = true, .events = &.{.{ .paste = "123456" }}, .expected = "123456" },
         .{ .select = true, .events = &.{.press(.backspace)}, .expected = "" },
     }) |step| {
-        ctx.beginFrame(.{ .size = fb.size(), .events = step.events });
-        ctx.focusNextItem(.always);
-        _ = ctx.inputTextInto("##input", value.view(), .{ .select_all = step.select });
-        try ctx.endFrame(&fb);
+        var input = step.events;
+        while (true) {
+            ctx.beginFrame(.{ .size = fb.size(), .events = input });
+            ctx.focusNextItem(.always);
+            _ = ctx.inputTextInto("##input", value.view(), .{ .select_all = step.select });
+            try ctx.endFrame(&fb);
+            if (!ctx.framePending()) break;
+            input = &.{};
+        }
         try t.expectEqualStrings(step.expected, value.slice());
         if (step.highlighted) {
             try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(0, 0).?.style.bg);
@@ -3127,7 +3261,7 @@ test "mouse places caret at a visible grapheme with or without prior focus" {
         var fb: ui.Framebuffer = try .init(a, 32, 3);
         defer fb.deinit();
         const point: ui.Point = .{ .x = 4, .y = 1 };
-        for (0..4) |i| {
+        for ([_]usize{ 0, 1, 0, 2, 0, 3 }) |i| {
             ctx.beginFrame(.{ .size = fb.size(), .events = switch (i) {
                 0 => &.{},
                 1 => &.{.{ .mouse_down = point }},
@@ -3151,7 +3285,7 @@ test "multiline selection paints graphemes, omitted spaces and explicit line bre
     const value = "abcde 猫\n\né";
     // Rows: abcd / e 猫 / empty / é. The first wrap shares a byte boundary.
     const selected = ctx.style.input_selection.bg.?;
-    for ([_][]const ui.Event{ &.{}, &.{.press(.shift(.up))}, &.{.press(.shift(.up))}, &.{.press(.shift(.up))}, &.{} }, 0..) |events, step| {
+    for ([_][]const ui.Event{ &.{}, &.{.press(.shift(.up))}, &.{}, &.{.press(.shift(.up))}, &.{}, &.{.press(.shift(.up))}, &.{} }, 0..) |events, step| {
         ctx.beginFrame(.{ .size = fb.size(), .events = events });
         const r = ctx.inputTextMultiline("prompt", value, ctx.contentRect());
         try t.expect(!r.changed);
@@ -3159,10 +3293,10 @@ test "multiline selection paints graphemes, omitted spaces and explicit line bre
         if (step == 0) continue;
         try t.expectEqual(selected, fb.cell(0, 3).?.style.bg);
         try t.expectEqual(selected, fb.cell(0, 2).?.style.bg);
-        if (step < 2) continue;
+        if (step < 3) continue;
         try t.expectEqual(selected, fb.cell(2, 1).?.style.bg);
         try t.expectEqual(selected, fb.cell(4, 1).?.style.bg);
-        if (step < 3) continue;
+        if (step < 5) continue;
         try t.expectEqual(ctx.style.input_focused.bg.?, fb.cell(0, 0).?.style.bg);
         try t.expectEqual(selected, fb.cell(1, 0).?.style.bg);
         try t.expectEqual(ctx.style.input_focused.bg.?, fb.cell(4, 0).?.style.bg);
@@ -3187,13 +3321,13 @@ test "selection across a full row includes the wrap separator in clipboard text"
     ctx.quit_on_ctrl_c = false;
     var fb: ui.Framebuffer = try .init(a, 5, 2);
     defer fb.deinit();
-    for ([_][]const ui.Event{ &.{}, &.{ .press(.shift(.home)), .press(.shift(.left)), .press(.ctrl('c')) }, &.{.press(.ctrl('x'))} }, 0..) |events, step| {
+    for ([_][]const ui.Event{ &.{}, &.{ .press(.shift(.home)), .press(.shift(.left)), .press(.ctrl('c')) }, &.{}, &.{.press(.ctrl('x'))} }, 0..) |events, step| {
         ctx.beginFrame(.{ .size = fb.size(), .events = events, .clipboard = .init(&sink) });
         const result = ctx.inputTextMultiline("prompt", "test cat", ctx.contentRect());
-        try t.expectEqualStrings(if (step == 2) "test" else "test cat", result.value);
+        try t.expectEqualStrings(if (step == 3) "test" else "test cat", result.value);
         try t.expectEqual(null, result.clipboard_error);
         try ctx.endFrame(&fb);
-        try t.expectEqual(step, sink.count);
+        try t.expectEqual((step + 1) / 2, sink.count);
         if (step == 1) try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(4, 0).?.style.bg);
     }
 }
@@ -3213,6 +3347,9 @@ test "failed cut preserves the selection and fixed buffer" {
     try t.expectEqual(error.ClipboardUnavailable, r.clipboard_error.?);
     try t.expect(!r.changed);
     try t.expectEqualStrings("猫é", buf.slice());
+    try ctx.endFrame(&fb);
+    ctx.beginFrame(.{ .size = fb.size() });
+    _ = ctx.inputTextInto("##q", buf.view(), .{});
     try ctx.endFrame(&fb);
     ctx.beginFrame(.{ .size = fb.size(), .events = &.{.press(.delete)} });
     _ = ctx.inputTextInto("##q", buf.view(), .{});
@@ -3245,13 +3382,13 @@ test "extending selection scrolls only when the moving end leaves the viewport" 
     var fb: ui.Framebuffer = try .init(a, 5, 2);
     defer fb.deinit();
     const value = "aaa\nbbb\nccc";
-    for ([_][]const ui.Event{ &.{}, &.{.press(.shift(.up))}, &.{.press(.shift(.up))}, &.{.press(.shift(.down))} }, 0..) |events, step| {
+    for ([_][]const ui.Event{ &.{}, &.{.press(.shift(.up))}, &.{}, &.{.press(.shift(.up))}, &.{}, &.{.press(.shift(.down))} }, 0..) |events, step| {
         ctx.beginFrame(.{ .size = fb.size(), .events = events });
         _ = ctx.inputTextMultiline("prompt", value, ctx.contentRect());
         try ctx.endFrame(&fb);
-        try expectRow(&fb, 0, if (step < 2) "bbb  " else "aaa  ");
-        try expectRow(&fb, 1, if (step < 2) "ccc  " else "bbb  ");
-        if (step == 1 or step == 2) try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(0, 1).?.style.bg);
+        try expectRow(&fb, 0, if (step < 3) "bbb  " else "aaa  ");
+        try expectRow(&fb, 1, if (step < 3) "ccc  " else "bbb  ");
+        if (step == 1 or step == 3) try t.expectEqual(ctx.style.input_selection.bg.?, fb.cell(0, 1).?.style.bg);
     }
 }
 
@@ -3327,6 +3464,9 @@ test "terminal Ctrl+Home and Ctrl+End cross wrapped rows and explicit newlines" 
     try session.begin(&ctx, 6, 2, 1, "\x1b[1;5H!\x1b[1;5F?");
     const edited = ctx.inputTextMultiline("Edit", value, ctx.contentRect());
     try t.expectEqualStrings("!" ++ value ++ "?", edited.value);
+    try ctx.endFrame(&session.target);
+    try session.begin(&ctx, 6, 2, 1, "");
+    _ = ctx.inputTextMultiline("Edit", "!" ++ value ++ "?", ctx.contentRect());
     try ctx.endFrame(&session.target);
     try session.begin(&ctx, 6, 2, 2, "\x1b[1;6Hfirst\x1b[1;5H\x1b[1;6Flast");
     const replaced = ctx.inputTextMultiline("Edit", "!" ++ value ++ "?", ctx.contentRect());

@@ -318,6 +318,29 @@ def test_chat_stream_and_multiline_prompt():
         assert b"\x1b[<u" in screen.until(b"\x1b[?1049l")
 
 
+def test_queued_keys_reach_the_focused_child():
+    with terminal("-c", """
+from slimtui import Context, Key
+moved = False
+def draw(ctx):
+    global moved
+    ctx.text("Ready")
+    if ctx.shortcut(Key.end):
+        ctx.text("Root")
+    with ctx.child("list", focusable=True):
+        if ctx.shortcut(Key.down):
+            moved = True
+        elif ctx.shortcut(Key.end) and moved:
+            ctx.text("Child")
+Context().run(draw)
+""") as screen:
+        screen.until(b"Ready")
+        screen.send(b"\x1b[B\x1b[F")
+        screen.until(b"Child")
+        screen.send(b"\x03")
+        screen.until(b"\x1b[?1049l")
+
+
 def test_modified_keys_reach_python_shortcuts():
     with terminal("-c", """
 from slimtui import Context, Key

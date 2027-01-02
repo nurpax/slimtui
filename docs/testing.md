@@ -58,12 +58,27 @@ Use `row_text(y)` for text assertions. It preserves trailing spaces. Use
 `replay` drains the input and follow-up draws at one instant. To inspect an
 intermediate state such as a held button, use `with tui.frame(fb, events):`
 and call your draw function once inside the block. Submit each event only once.
+For a fresh context with a button, two queued Enter presses produce five draws
+in order — initial, press, redraw, press, redraw. Use `frame_pending()` to
+include the final redraw even after the input queue empties.
 
 For timers, pass `now_ns` to either API. If `tui.next_wake_ns()` returns a
 deadline, use that value as the next `now_ns` to advance directly to it.
 The Python draw callback sees time in seconds.
 
-For the Zig equivalents, see the [counter tests](../examples/counter_tests.zig) for
-individual frames and the [demo tests](../examples/demo.zig) for draining
-pending input. The [frame loop](architecture.md#one-frame) explains when
-the framebuffer changes.
+## Zig replay
+
+Pass the application and its draw function to `ctx.replay`. For example,
+the [counter tests](../examples/counter_tests.zig) enable stepping by ten,
+move focus to Increment and press Enter twice.
+
+```zig
+try ctx.replay(&fb, &app, Counter.draw, .{
+    .events = &.{ .press(.space), .press(.tab), .press(.enter), .press(.enter) },
+});
+try std.testing.expectEqual(20, app.value);
+```
+
+The callback receives `(app, ctx)` and returns `void` or `!void`. Set `.now`
+in nanoseconds to control time and `.clipboard` to supply a clipboard host.
+Use `beginFrame` and `endFrame` to inspect [individual frames](architecture.md#one-frame).

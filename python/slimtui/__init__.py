@@ -235,7 +235,7 @@ class Context(_native.Context):
         self, fb: Framebuffer, draw: Callable[[Self], None],
         events: Sequence[Event] = (), *, now_ns: int = 0, clipboard: Callable[[str], None] | None = None,
     ) -> None:
-        """Draw at the supplied time, draining input and the follow-up without advancing time."""
+        """Drain input at a fixed time, redrawing without input after each transition."""
         while not self.quit_requested():
             with self.frame(fb, events, now_ns=now_ns, clipboard=clipboard):
                 draw(self)
@@ -408,7 +408,10 @@ class Context(_native.Context):
         self, fb: Framebuffer, events: Sequence[Event] = (), *, now_ns: int = 0,
         clipboard: Callable[[str], None] | None = None,
     ) -> Generator[Self]:
-        """Draw once. Exceptions discard the draw and preserve the previous screen."""
+        """Draw once. The draw after an input transition queues new events without consuming them.
+
+        Exceptions discard the draw and preserve the previous screen.
+        """
         self.begin_frame(fb, events, now_ns, clipboard)
         try:
             yield self

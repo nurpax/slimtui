@@ -70,13 +70,16 @@ assert counter.value == 1
 assert fb.row_text(0).rstrip() == "Count 1"
 ```
 
-The first frame establishes targets. Subsequent frames process queued events in
-order, normally one transition at a time. A focused editor can consume several
-consecutive edits together. This gives a focus change a chance to take effect
-before the next key is routed. Submit each batch once. The context owns the queue.
+The first draw establishes input targets. After each input transition, the
+context schedules a draw without input before routing the next transition. This
+lets the application submit the controls and shortcuts for its new state.
+For example, if one key opens and focuses an editor, the editor can receive the next key
+even when both arrived together. A focused editor can still process several
+consecutive edits in one transition.
 
-A manual host can use `framePending()` to drain immediate work. Python
-`replay` does that at a fixed time, whereas `with tui.frame(fb)` draws once.
+Submit each batch once. The context queues incoming events even on a redraw.
+Use `replay` in Zig or Python to drain immediate work at a fixed time.
+A manual host can use `framePending()` to decide when to draw again.
 Keep side effects behind actions. Store a transient message and its expiry in
 application state if it should stay visible across redraws.
 
@@ -124,10 +127,12 @@ saw, and it lets a control return its interaction before later controls run.
 - Directional focus navigation waits until frame completion so a shortcut
   later in the draw function can claim the arrow. Tab follows submission order.
 
-Submit each binding on every draw so it can take priority on the next
-frame. A new binding can still take an unclaimed key. If a previously
-matched item or child disappears or skips its binding, the key is discarded.
-Avoid short-circuiting the second registration when two keys do the same thing.
+Register shortcuts on input-free draws too. Wrapping them in `hadInput()`
+would hide them when the context establishes priority for the next key.
+Ordinary `if`/`else if` and short-circuit `or` work because the redraw
+checks every alternative when none fires. A new binding can claim an
+unclaimed key. If a matched item or child disappears or skips its binding
+during dispatch, the key is discarded.
 
 ```zig
 if (ctx.shortcut(.left)) previousPage();
