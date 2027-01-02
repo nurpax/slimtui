@@ -1,14 +1,10 @@
 # Styled text
 
-Use a plain string for a single style. To emphasize part of a label, combine
-spans in Python or Zig. These examples draw a filename in bold after a directory.
+For Python, see [styling controls and text](../python/slimtui/docs/styling.md)
+or run `python -m slimtui docs styling`.
 
-```python
-from slimtui import Span, Text
-
-title = Text("src/", Span("main.zig", fg=221, bold=True))
-tui.text(title)
-```
+Use a plain string for a single style. Combine spans to emphasize part
+of a label, such as a filename after a directory.
 
 ```zig
 ctx.text(tui.rich(&.{
@@ -18,29 +14,23 @@ ctx.text(tui.rich(&.{
 ```
 
 Omitted attributes inherit the surrounding style. For example, on a blue
-button the filename keeps the blue background. Set `bold=False` in Python
-or `.bold = false` in Zig to turn off inherited bold. Use `Color.default`
-or `.default` to request the terminal's default color.
+button the filename keeps the blue background. Set `.bold = false` to turn off
+inherited bold. Use `.default` to request the terminal's default color.
 
 ## Measuring and drawing rows
 
-`tui.text_width(title)` in Python and `ctx.textWidth(title)` in Zig measure
-terminal columns. When a grapheme spans two styles, its first byte determines
-the style for the whole grapheme.
+`ctx.textWidth(title)` measures terminal columns. When a grapheme spans
+two styles, its first byte determines the style for the whole grapheme.
 
 Use `text` for normal layout. To paint a specific row of a rectangle without
 moving the layout cursor, use `line`. It clips and pads the row to the rectangle.
 For horizontal scrolling, skip columns from the left with
-`tui.line_from_column(area, row, title, column=offset)` or
-`ctx.lineFromColumn(area, row, title, .{}, offset)`. Both return true when
+`ctx.lineFromColumn(area, row, title, .{}, offset)`. It returns true when
 more text remains to the right.
 
 ## Keeping styled text
 
-Python `Text` values are immutable. Reuse them across draws or combine them
-with other spans, as in `Text("Opening ", title)`.
-
-Zig's `tui.rich` borrows the spans and their strings through the widget call.
+`tui.rich` borrows the spans and their strings through the widget call.
 To keep text after those buffers change, make an owned copy.
 
 ```zig
@@ -53,15 +43,8 @@ defer title.deinit(allocator);
 
 ## Decode ANSI colors
 
-`Text.from_ansi` in Python and `Text.fromAnsi` in Zig convert a single line
-of ANSI-colored text into a `Text` value. Styles do not carry over between calls.
-
-```python
-from slimtui import Text
-
-line = Text.from_ansi("Build \x1b[31mfailed\x1b[0m after 3s")
-tui.text(line)
-```
+`Text.fromAnsi` converts a single line of ANSI-colored text into a `Text`
+value. Styles do not carry over between calls.
 
 ```zig
 var line = try tui.Text.fromAnsi(gpa, "Build \x1b[31mfailed\x1b[0m after 3s");
@@ -69,8 +52,8 @@ defer line.deinit(gpa);
 ctx.text(line);
 ```
 
-Both examples display “failed” in red. The plain text, `Build failed after 3s`,
-is available as `line.plain` in Python and `line.bytes` in Zig.
+This displays “failed” in red. The plain text, `Build failed after 3s`,
+is available as `line.bytes`.
 
 ### Reuse a buffer in Zig
 

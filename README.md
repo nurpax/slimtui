@@ -34,6 +34,21 @@ pip install slimtui
 
 Save the Python example below as `counter.py` and run `python counter.py`.
 
+### Offline Python guide
+
+Run `python -m slimtui docs` for the [programming guide](python/slimtui/docs/guide.md)
+and topic index bundled with your installed version. For example,
+`python -m slimtui docs layout` prints the layout guide as Markdown.
+
+For coding agents, add this to your application’s `AGENTS.md`.
+
+```markdown
+Run `python -m slimtui docs` in the project environment before editing the UI.
+Read individual topics with `python -m slimtui docs TOPIC`.
+Run `python -m slimtui docs testing` for instructions on testing the
+application without a terminal.
+```
+
 ## Code example
 
 You write the UI using ordinary code, drawing widgets and handling user input right where you define them, with direct access to your application's state.

@@ -57,7 +57,8 @@ Use the application's draw function with a fixed screen size and injected
 input. Check the resulting state and screen. For timing-sensitive behavior,
 supply a timestamp so tests can advance time without sleeping.
 
-- [Testing a UI](docs/testing.md) walks through a complete checkbox test.
+- [Python testing](python/slimtui/docs/testing.md) walks through a checkbox test.
+- [Zig testing](docs/testing.md) shows how to replay input in the counter.
 - [Architecture](docs/architecture.md) explains when input reaches a widget
   and when drawing updates the framebuffer.
 - [Memory ownership](docs/memory.md) describes which values a test can keep
