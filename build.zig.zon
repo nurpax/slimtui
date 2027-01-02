@@ -9,6 +9,10 @@
             .url = "git+https://github.com/rockorager/libvaxis#v0.6.0",
             .hash = "vaxis-0.6.0-BWNV_HeFFwB50aGtOrfZCbolmzma5iEFHNtPMm7DGxi5",
         },
+        .uucode = .{
+            .url = "git+https://github.com/jacobsandlund/uucode#1fb73433bba5d93366c57f23ff2e9d7939746500",
+            .hash = "uucode-0.2.0-ZZjBPm6FVgBcY-79AHV8ckQj86z0JwOyVyj89VeZrEiv",
+        },
         .syntax = .{
             .lazy = true,
             .url = "git+https://github.com/neurocyte/flow-syntax?ref=master#641e1942c99734e25af8887b0e651ee068121189",

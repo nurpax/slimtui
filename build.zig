@@ -4,16 +4,26 @@ pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const vaxis = b.dependency("vaxis", .{ .target = target, .optimize = optimize });
+    // Match Vaxis's options so Zig resolves both declarations to one module.
+    const uucode = b.dependency("uucode", .{
+        .target = target,
+        .optimize = optimize,
+        .fields = @as([]const []const u8, &.{
+            "east_asian_width",
+            "grapheme_break",
+            "general_category",
+            "is_emoji_presentation",
+        }),
+    });
     const tui = b.addModule("slimtui", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "vaxis", .module = vaxis.module("vaxis") }},
+        .imports = &.{
+            .{ .name = "vaxis", .module = vaxis.module("vaxis") },
+            .{ .name = "uucode", .module = uucode.module("uucode") },
+        },
     });
-    // Vaxis requests uucode lazily. Zig reruns configuration after fetching it.
-    if (vaxis.module("vaxis").import_table.get("uucode")) |uucode| {
-        tui.addImport("uucode", uucode);
-    }
     const lib = b.addLibrary(.{
         .name = "slimtui",
         .linkage = .static,
