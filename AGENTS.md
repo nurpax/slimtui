@@ -4,10 +4,11 @@ Read [architecture](docs/architecture.md) before changing frame behavior and
 [memory ownership](docs/memory.md) before changing lifetimes or storage.
 The [README](README.md) lists the examples and installation steps.
 
-## Python documentation
+## Python documentation and release notes
 
-When writing or reviewing `python/slimtui/docs/*.md` or the README's
-offline Python guide section, use the [STE80 Humanizer skill](https://github.com/Dodaios/ste80-humanizer).
+When writing or reviewing release notes, `python/slimtui/docs/*.md` or
+the README's offline Python guide section, use the
+[STE80 Humanizer skill](https://github.com/Dodaios/ste80-humanizer).
 Read its [SKILL.md](https://github.com/Dodaios/ste80-humanizer/blob/main/SKILL.md)
 and apply both passes to the prose. Preserve API names, code examples,
 commands and the conditions that govern each behavior.
