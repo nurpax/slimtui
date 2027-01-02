@@ -1465,6 +1465,7 @@ test "hosted input recovers after rejecting an unterminated terminal sequence" {
     @memset(input[2..], 'x');
     try t.expectError(error.SequenceTooLong, session.begin(&ctx, 8, 2, 1, input));
     try t.expectEqual(0, session.input.capacity);
+    try t.expect(session.parser.cursor_position_requests == &session.driver.cursor_position_requests);
     try session.begin(&ctx, 8, 2, 2, "q");
     try t.expect(ctx.shortcut(.char('q')));
     try ctx.endFrame(&session.target);

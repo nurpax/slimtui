@@ -13,7 +13,7 @@ runtime: std.Io.Threaded = .init_single_threaded,
 env: std.process.Environ.Map,
 driver: vx.Vaxis = undefined,
 target: grid.Framebuffer = undefined,
-parser: vx.Parser = .{},
+parser: vx.Parser = undefined,
 input: std.ArrayList(u8) = .empty,
 escape_deadline: ?u64 = null,
 output: std.Io.Writer.Allocating,
@@ -43,7 +43,7 @@ pub fn initWithOptions(self: *HostedTerminal, gpa: std.mem.Allocator, options: O
     self.driver = try vx.init(self.runtime.io(), gpa, &self.env, .{});
     const w = &self.output.writer;
     errdefer self.driver.deinit(gpa, w);
-    self.parser.cursor_position_requests = &self.driver.cursor_position_requests;
+    self.initParser();
     if (self.owns_screen) {
         try self.driver.enterAltScreen(w);
     } else {
@@ -56,6 +56,10 @@ pub fn initWithOptions(self: *HostedTerminal, gpa: std.mem.Allocator, options: O
     try self.driver.setBracketedPaste(w, true);
     self.preserve_len = self.output.written().len;
     self.target = grid.Framebuffer.initBorrowed(gpa, self.driver.screen);
+}
+
+fn initParser(self: *HostedTerminal) void {
+    self.parser = .{ .cursor_position_requests = &self.driver.cursor_position_requests };
 }
 
 pub fn deinit(self: *HostedTerminal) void {
@@ -167,6 +171,7 @@ fn decodeInput(self: *HostedTerminal, ctx: *Context, now: u64, bytes: []const u8
         false;
     if (rest.len > limit or oversized_osc) {
         self.parser.deinit();
+        self.initParser();
         // Drop the rejected sequence so the next read starts with fresh input.
         self.input.clearAndFree(self.gpa);
         self.escape_deadline = null;
